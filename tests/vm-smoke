@@ -69,9 +69,12 @@ ssh_node() {
         -p "$((port_base + index))" fleet-admin@127.0.0.1 "$@"
 }
 boot() {
-    local index=$1 uuid socket_mode memory=768 cores=1
-    local -a cluster=()
-    if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
+    local index=$1 mode=${2:-enrolled} uuid socket_mode memory=768 cores=1
+    local -a cluster=() provision=()
+    if [[ $mode == enrolled ]]; then
+        provision=(-drive "if=virtio,format=raw,readonly=on,file=$work/v2026.01.01/enroll.img")
+    fi
+    if [[ $mode == enrolled && ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
         memory=2048
         cores=2
         if (( index == 1 )); then socket_mode=listen; else socket_mode=connect; fi
@@ -90,7 +93,7 @@ boot() {
         -drive "if=pflash,format=raw,readonly=on,file=$firmware/OVMF_CODE${suffix:-}.fd" \
         -drive "if=pflash,format=raw,file=$work/vars.$index" \
         -drive "if=virtio,format=qcow2,cache=none,file=$work/disk.$index" \
-        -drive "if=virtio,format=raw,readonly=on,file=$work/v2026.01.01/enroll.img" \
+        "${provision[@]}" \
         -netdev "user,id=net,hostfwd=tcp:127.0.0.1:$((port_base + index))-:22" \
         -device virtio-net-pci,netdev=net "${cluster[@]}" &
     pids[index - 1]=$!
@@ -120,6 +123,20 @@ stop_guest() {
     echo "VM $index did not power off." >&2
     return 1
 }
+if [[ ${HYDAELYN_TEST_IDLE_MEMORY:-} == 1 ]]; then
+    boot 3 unenrolled
+    for attempt in {1..90}; do
+        if ! kill -0 "${pids[2]}" 2>/dev/null; then break; fi
+        sleep 2
+    done
+    if kill -0 "${pids[2]}" 2>/dev/null; then
+        echo "The unconfigured VM did not finish its idle measurement." >&2
+        exit 1
+    fi
+    wait "${pids[2]}"
+    unset 'pids[2]'
+    tr -d '\r' < "$work/serial.3" | grep -E '^HYDAELYN_IDLE_MEMORY_KIB [0-9]+ [0-9]+ [0-9]+$'
+fi
 boot 1
 wait_for_ssh 1 "$work/admin"
 ssh_node 1 "$work/admin" "sudo bash -s -- '$version'" <<'GUEST'

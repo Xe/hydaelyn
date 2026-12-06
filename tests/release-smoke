@@ -50,6 +50,37 @@ Address=192.168.77.$node/24
 NETWORK
 done
 
+# Measure the base image before any configuration or system extension is active.
+unit_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/system"
+mkdir -p "$unit_dir/multi-user.target.wants"
+cat > "$unit_dir/hydaelyn-idle-memory.service" <<'UNIT'
+[Unit]
+Description=Measure unconfigured Hydaelyn idle memory
+After=hydaelyn-sshd.service network-online.target
+Wants=network-online.target
+ConditionPathExists=!/var/lib/confexts/fleet.raw
+
+[Service]
+Type=simple
+StandardOutput=tty
+TTYPath=/dev/ttyS0
+ExecStart=/usr/libexec/hydaelyn-idle-memory
+UNIT
+mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
+cat > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory" <<'SCRIPT'
+#!/usr/bin/bash
+set -euo pipefail
+sleep 20
+printf '\n'
+awk '
+    /^MemTotal:/ {total = $2}
+    /^MemAvailable:/ {available = $2}
+    END {print "HYDAELYN_IDLE_MEMORY_KIB", total, available, total - available}
+' /proc/meminfo
+systemctl --no-block poweroff
+SCRIPT
+chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory"
+ln -s ../hydaelyn-idle-memory.service "$unit_dir/multi-user.target.wants/"
 for version in "$smoke" "$candidate"; do
     scripts/build "$version" "https://10.0.2.2:$port" "$work/trust.gpg" "$work/trust.gpg"
 done
@@ -67,5 +98,5 @@ fi
 
 python3 tests/https-server.py "$work/www" "$trust/smoke.crt" "$work/tls.key" --port "$port" &
 server=$!
-HYDAELYN_TEST_UPDATE_VERSION=$candidate HYDAELYN_TEST_FAILED_VERSION=$failed HYDAELYN_TEST_UPDATE_ORIGIN=$work/www \
+HYDAELYN_TEST_IDLE_MEMORY=1 HYDAELYN_TEST_UPDATE_VERSION=$candidate HYDAELYN_TEST_FAILED_VERSION=$failed HYDAELYN_TEST_UPDATE_ORIGIN=$work/www \
     tests/vm-smoke "$smoke" "$signer"
