@@ -3,101 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p mkosi.work
 work=$(mktemp -d "$PWD/mkosi.work/release.XXXXXXXX")
-smoke=v2000.01.01
-candidate=$smoke.1
-failed=v2000.01.02
-export GNUPGHOME=$work/gnupg
-export HYDAELYN_EXTRA_TREE=$work/tree
-export HYDAELYN_OUTPUT_DIR=$work/dist
-server=
-port=${HYDAELYN_TEST_HTTPS_PORT:-18443}
 cleanup() {
-    if [[ -n $server ]]; then kill "$server" 2>/dev/null || true; fi
     if (( rc != 0 )) && [[ ${HYDAELYN_KEEP_TEST_STATE:-} == 1 ]]; then
-        echo "Release fixture data: $work"
+        echo "Smoke fixtures: $work"
     else
         rm -rf "$work"
     fi
 }
 trap 'rc=$?; cleanup' EXIT
-install -d -m 0700 "$GNUPGHOME"
-trust="$HYDAELYN_EXTRA_TREE/etc/ca-certificates/trust-source/anchors"
-mkdir -p "$trust" "$work/www/base" "$work/www/k3s"
-
-gpg --batch --passphrase '' --quick-generate-key 'Hydaelyn VM test' nistp384 sign 1d
-signer=$(gpg --batch --with-colons --list-keys 'Hydaelyn VM test' | awk -F: '$1=="fpr" {print $10; exit}')
-gpg --batch --export "$signer" > "$work/trust.gpg"
-gpg --batch --passphrase '' --quick-generate-key 'Hydaelyn fleet test' nistp384 sign 1d
-fleet_signer=$(gpg --batch --with-colons --list-keys 'Hydaelyn fleet test' | awk -F: '$1=="fpr" {print $10; exit}')
-gpg --batch --export "$fleet_signer" > "$work/fleet.gpg"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 1 \
-    -subj '/CN=Hydaelyn VM test' -addext 'subjectAltName=IP:10.0.2.2' \
-    -keyout "$work/tls.key" -out "$trust/smoke.crt"
-
-for node in 1 2; do
-    network_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/network"
-    mkdir -p "$network_dir"
-    cat > "$network_dir/10-smoke-$node.link" <<LINK
-[Match]
-MACAddress=52:54:00:11:00:0$node
-[Link]
-Name=cluster
-LINK
-    cat > "$network_dir/10-smoke-$node.network" <<NETWORK
-[Match]
-MACAddress=52:54:00:11:00:0$node
-[Link]
-RequiredForOnline=no
-[Network]
-Address=192.168.77.$node/24
-NETWORK
-done
-
-# Measure the base image before any configuration or system extension is active.
-unit_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/system"
-mkdir -p "$unit_dir/multi-user.target.wants"
-cat > "$unit_dir/hydaelyn-idle-memory.service" <<'UNIT'
-[Unit]
-Description=Measure unconfigured Hydaelyn idle memory
-After=hydaelyn-sshd.service network-online.target
-Wants=network-online.target
-ConditionPathExists=!/var/lib/confexts/fleet.raw
-
-[Service]
-Type=simple
-ExecStart=/usr/libexec/hydaelyn-idle-memory
-UNIT
-mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
-cat > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory" <<'SCRIPT'
-#!/usr/bin/bash
-set -euo pipefail
-sleep 20
-measurement=$(awk '
-    /^MemTotal:/ {total = $2}
-    /^MemAvailable:/ {available = $2}
-    END {print "HYDAELYN_IDLE_MEMORY_KIB", total, available, total - available}
-' /proc/meminfo)
-printf '<3>%s\n' "$measurement" > /dev/kmsg
-SCRIPT
-chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory"
-ln -s ../hydaelyn-idle-memory.service "$unit_dir/multi-user.target.wants/"
-for version in "$smoke" "$candidate"; do
-    scripts/build "$version" "https://10.0.2.2:$port" "$work/trust.gpg" "$work/fleet.gpg"
-done
-mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
-printf '#!/usr/bin/bash\nexit 1\n' > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
-chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
-scripts/build "$failed" "https://10.0.2.2:$port" "$work/trust.gpg" "$work/fleet.gpg"
-if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
-    scripts/build-k3s "$candidate"
-    fsck.erofs "$HYDAELYN_OUTPUT_DIR/$candidate/k3s/k3s_$candidate.raw"
-    cp "$HYDAELYN_OUTPUT_DIR/$candidate/k3s/k3s_$candidate.raw" "$work/www/k3s/"
-    (cd "$work/www/k3s" && sha256sum -b -- *.raw) > "$work/www/k3s/SHA256SUMS"
-    scripts/sign "$signer" "$work/www/k3s/SHA256SUMS" "$work/www/k3s/SHA256SUMS.gpg"
-fi
-
-python3 tests/https-server.py "$work/www" "$trust/smoke.crt" "$work/tls.key" --port "$port" &
-server=$!
-HYDAELYN_TEST_IDLE_MEMORY=1 HYDAELYN_TEST_UPDATE_VERSION=$candidate HYDAELYN_TEST_FAILED_VERSION=$failed HYDAELYN_TEST_UPDATE_ORIGIN=$work/www \
-    HYDAELYN_TEST_FLEET_URL="https://10.0.2.2:$port/fleets/test" HYDAELYN_TEST_RELEASE_SIGNER=$signer \
-    tests/vm-smoke "$smoke" "$fleet_signer"
+tests/build-smoke-fixtures "$work"
+tests/vm-smoke "$work" all

@@ -2,22 +2,39 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( $# != 2 )); then
-    echo "Usage: tests/vm-smoke VERSION FLEET_SIGNING_FINGERPRINT" >&2
+    echo "Usage: tests/vm-smoke FIXTURE_DIRECTORY {all|enrollment|rollback|k3s}" >&2
     exit 2
 fi
-version=$(scripts/version "$1")
-signer=$2
-release_signer=${HYDAELYN_TEST_RELEASE_SIGNER:-$signer}
-fleet_url=${HYDAELYN_TEST_FLEET_URL:-}
-dist_root=${HYDAELYN_OUTPUT_DIR:-dist}
+fixtures=$(realpath "$1")
+common=$fixtures/common
+check_enrollment=false
+check_rollback=false
+check_k3s=false
+case $2 in
+    all)
+        check_enrollment=true
+        check_rollback=true
+        if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then check_k3s=true; fi
+        ;;
+    enrollment) check_enrollment=true ;;
+    rollback) check_rollback=true ;;
+    k3s) check_k3s=true ;;
+    *) echo "Unknown smoke test: $2" >&2; exit 2 ;;
+esac
+read -r version candidate < "$common/versions"
+port=$(< "$common/port")
+fleet_url=https://10.0.2.2:$port/fleets/test
 mkdir -p mkosi.work
 work=$(mktemp -d "$PWD/mkosi.work/vms.XXXXXXXX")
+admin=$work/admin
+rotated=$work/rotated
+server=
 pids=()
 cleanup() {
     if (( rc != 0 )); then
         for i in "${!pids[@]}"; do
-            for identity in rotated admin; do
-                if ssh_node "$((i + 1))" "$work/$identity" \
+            for identity in "$rotated" "$admin"; do
+                if ssh_node "$((i + 1))" "$identity" \
                     'sudo journalctl -b --no-pager -n 45 -u hydaelyn-k3s.service -u hydaelyn-k3s-on-boot.service -u systemd-sysext.service -u hydaelyn-enroll.service -u systemd-confext.service -u hydaelyn-boot-health.service -u hydaelyn-update.service -u cloud-init-main.service -u hydaelyn-fleet-update.service' 2>/dev/null; then
                     break
                 fi
@@ -26,6 +43,7 @@ cleanup() {
     fi
     for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
     for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+    if [[ -n $server ]]; then kill "$server" 2>/dev/null || true; fi
     if (( rc != 0 )); then
         if [[ ${HYDAELYN_KEEP_TEST_STATE:-} == 1 ]]; then echo "VM test data: $work"; fi
         for serial in "$work"/serial.*; do
@@ -35,41 +53,19 @@ cleanup() {
     if (( rc == 0 )) || [[ ${HYDAELYN_KEEP_TEST_STATE:-} != 1 ]]; then rm -rf "$work"; fi
 }
 trap 'rc=$?; cleanup' EXIT
-ssh-keygen -q -t ed25519 -N '' -f "$work/admin"
-ssh-keygen -q -t ed25519 -N '' -f "$work/rotated"
-make_bundle() {
-    local revision=$1 key=$2
-    python3 - "$key.pub" <<'PY' > "$work/users.json"
-import json, pathlib, sys
-key = pathlib.Path(sys.argv[1]).read_text().strip()
-print(json.dumps([{"name": "fleet-admin", "uid": 21000, "admin": True, "keys": [key]}]))
-PY
-    scripts/build-fleet test "$revision" "$work/users.json" "$signer" "$work/$revision"
-}
-make_bundle v2026.01.01 "$work/admin"
-make_bundle v2026.01.01.1 "$work/rotated"
+install -m 0600 "$common/admin" "$admin"
+install -m 0600 "$common/rotated" "$rotated"
+mkdir -p "$work/www/base" "$work/www/fleets/test"
+if "$check_k3s"; then cp -r "$fixtures/k3s" "$work/www/"; fi
 publish_fleet() {
-    local revision=$1
-    local origin=$HYDAELYN_TEST_UPDATE_ORIGIN/fleets/test
-    mkdir -p "$origin"
-    cp "$work/$revision/"*.raw "$origin/"
-    cp "$work/$revision/SHA256SUMS" "$work/$revision/SHA256SUMS.gpg" "$origin/"
+    local directory=$1
+    local origin=$work/www/fleets/test
+    cp "$directory/"*.raw "$origin/"
+    cp "$directory/SHA256SUMS" "$directory/SHA256SUMS.gpg" "$origin/"
 }
-if [[ -n $fleet_url ]]; then
-    publish_fleet v2026.01.01
-    cat > "$work/user-data" <<YAML
-#cloud-config
-write_files:
-  - path: /var/lib/hydaelyn/fleet-seed-url
-    owner: root:root
-    permissions: '0600'
-    content: |
-      $fleet_url
-YAML
-    printf 'instance-id: hydaelyn-fleet-smoke\n' > "$work/meta-data"
-    mkfs.vfat -n CIDATA -C "$work/cloud-init.img" 1024
-    mcopy -i "$work/cloud-init.img" "$work/user-data" "$work/meta-data" ::
-fi
+publish_fleet "$common/fleet/initial"
+python3 tests/https-server.py "$work/www" "$common/tls.crt" "$common/tls.key" --port "$port" &
+server=$!
 for firmware_dir in /usr/share/edk2/ovmf /usr/share/OVMF; do
     if [[ -f $firmware_dir/OVMF_CODE.fd && -f $firmware_dir/OVMF_VARS.fd ]]; then
         firmware=$firmware_dir
@@ -96,15 +92,13 @@ boot() {
     local index=$1 mode=${2:-enrolled} uuid socket_mode memory=768 cores=1
     local -a cluster=() provision=()
     if [[ $mode == enrolled ]]; then
-        if (( index == 1 )) && [[ -n $fleet_url ]]; then
-            if [[ ! -f $work/disk.$index ]]; then
-                provision=(-drive "if=virtio,format=raw,readonly=on,file=$work/cloud-init.img")
-            fi
+        if (( index == 1 )); then
+            provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/cloud-init.img")
         else
-            provision=(-drive "if=virtio,format=raw,readonly=on,file=$work/v2026.01.01/enroll.img")
+            provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/fleet/initial/enroll.img")
         fi
     fi
-    if [[ $mode == enrolled && ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
+    if [[ $mode == enrolled ]] && "$check_k3s"; then
         memory=2048
         cores=2
         if (( index == 1 )); then socket_mode=listen; else socket_mode=connect; fi
@@ -113,7 +107,7 @@ boot() {
     fi
     uuid=$(cat /proc/sys/kernel/random/uuid)
     if [[ ! -f $work/disk.$index ]]; then
-        cp --reflink=auto "$dist_root/$version/install/hydaelyn_$version.qcow2" "$work/disk.$index"
+        cp --reflink=auto "$common/boot.qcow2" "$work/disk.$index"
         cp "$firmware/OVMF_VARS${suffix:-}.fd" "$work/vars.$index"
         printf '%s\n' "$uuid" > "$work/uuid.$index"
     fi
@@ -153,7 +147,7 @@ stop_guest() {
     echo "VM $index did not power off." >&2
     return 1
 }
-if [[ ${HYDAELYN_TEST_IDLE_MEMORY:-} == 1 ]]; then
+if "$check_enrollment"; then
     boot 3 unenrolled
     measurement=
     for attempt in {1..90}; do
@@ -173,13 +167,12 @@ if [[ ${HYDAELYN_TEST_IDLE_MEMORY:-} == 1 ]]; then
     unset 'pids[2]'
 fi
 boot 1
-wait_for_ssh 1 "$work/admin"
-if [[ -n $fleet_url ]]; then
-    [[ $(ssh_node 1 "$work/admin" sudo cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
-    ssh_node 1 "$work/admin" 'sudo systemctl is-enabled hydaelyn-fleet-update.timer &&
-        sudo systemctl stop hydaelyn-fleet-update.timer'
-fi
-ssh_node 1 "$work/admin" "sudo bash -s -- '$version'" <<'GUEST'
+wait_for_ssh 1 "$admin"
+[[ $(ssh_node 1 "$admin" sudo cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
+[[ $(ssh_node 1 "$admin" uname -n) == hydaelyn-enrolled ]]
+ssh_node 1 "$admin" 'sudo systemctl is-enabled hydaelyn-fleet-update.timer &&
+    sudo systemctl stop hydaelyn-fleet-update.timer'
+ssh_node 1 "$admin" "sudo bash -s -- '$version'" <<'GUEST'
 set -euo pipefail
 . /usr/lib/os-release
 [[ $NAME == Hydaelyn && $IMAGE_VERSION == "$1" ]]
@@ -189,38 +182,37 @@ grep -q '^CRYPT-VERITY-' "/sys/class/block/$(basename "$(readlink -f "$root")")/
 [[ $(id -u) == 0 ]]
 cat /etc/machine-id
 GUEST
-first=$(ssh_node 1 "$work/admin" cat /etc/machine-id)
-if [[ ${HYDAELYN_TEST_K3S:-} != 1 ]]; then stop_guest 1 "$work/admin"; fi
-boot 2
-wait_for_ssh 2 "$work/admin"
-second=$(ssh_node 2 "$work/admin" cat /etc/machine-id)
-[[ $first != "$second" ]]
-[[ $(awk '{print $3}' "$work/known_hosts" | sort -u | wc -l) == 2 ]]
-if [[ ${HYDAELYN_TEST_K3S:-} != 1 ]]; then
-    stop_guest 2 "$work/admin"
-    boot 1
-    wait_for_ssh 1 "$work/admin"
+first=$(ssh_node 1 "$admin" cat /etc/machine-id)
+if "$check_enrollment" || "$check_k3s"; then
+    if ! "$check_k3s"; then stop_guest 1 "$admin"; fi
+    boot 2
+    wait_for_ssh 2 "$admin"
+    second=$(ssh_node 2 "$admin" cat /etc/machine-id)
+    [[ $first != "$second" ]]
+    [[ $(ssh_node 2 "$admin" uname -n) == hydaelyn ]]
+    [[ $(awk '{print $3}' "$work/known_hosts" | sort -u | wc -l) == 2 ]]
+    if ! "$check_k3s"; then
+        stop_guest 2 "$admin"
+        boot 1
+        wait_for_ssh 1 "$admin"
+    fi
 fi
 
-if [[ -n $fleet_url ]]; then
-    origin=$HYDAELYN_TEST_UPDATE_ORIGIN/fleets/test
-    cp "$work/v2026.01.01.1/"*.raw "$origin/"
-    cp "$work/v2026.01.01.1/SHA256SUMS" "$origin/"
-    rm "$origin/SHA256SUMS.gpg"
-    scripts/sign "$release_signer" "$origin/SHA256SUMS" "$origin/SHA256SUMS.gpg"
-    if ssh_node 1 "$work/admin" 'sudo systemctl start hydaelyn-fleet-update.service'; then
+if "$check_enrollment"; then
+    origin=$work/www/fleets/test
+    cp "$common/fleet/rotated/"*.raw "$origin/"
+    cp "$common/fleet/rotated/SHA256SUMS" "$origin/"
+    cp "$common/fleet/release-signature.gpg" "$origin/SHA256SUMS.gpg"
+    if ssh_node 1 "$admin" 'sudo systemctl start hydaelyn-fleet-update.service'; then
         echo "VM accepted a fleet manifest signed with the OS release key." >&2
         exit 1
     fi
-    [[ $(ssh_node 1 "$work/admin" readlink /var/lib/confexts/fleet.raw) == */fleet_test_v2026.01.01.raw ]]
-    publish_fleet v2026.01.01.1
-    ssh_node 1 "$work/admin" 'sudo systemctl start hydaelyn-fleet-update.service'
-else
-    tar -C "$work/v2026.01.01.1" --exclude=enroll.img -cf - . |
-        ssh_node 1 "$work/admin" 'sudo bash -c '\''set -e; d=$(mktemp -d); trap "rm -rf $d" EXIT; tar -xf - -C "$d"; hydaelyn-enroll "$d"'\'
+    [[ $(ssh_node 1 "$admin" readlink /var/lib/confexts/fleet.raw) == */fleet_test_v2026.01.01.raw ]]
 fi
-wait_for_ssh 1 "$work/rotated"
-if ssh_node 1 "$work/admin" true 2>/dev/null; then
+publish_fleet "$common/fleet/rotated"
+ssh_node 1 "$admin" 'sudo systemctl start hydaelyn-fleet-update.service'
+wait_for_ssh 1 "$rotated"
+if ssh_node 1 "$admin" true 2>/dev/null; then
     echo "VM accepted the revoked SSH key." >&2
     exit 1
 fi
@@ -240,14 +232,14 @@ reboot_node() {
     echo "VM $index did not reboot." >&2
     return 1
 }
-ssh_node 1 "$work/rotated" 'echo persists | sudo tee /var/lib/hydaelyn/boot-smoke >/dev/null'
+ssh_node 1 "$rotated" 'echo persists | sudo tee /var/lib/hydaelyn/boot-smoke >/dev/null'
 kubectl() {
-    ssh_node 1 "$work/rotated" sudo env KUBECONFIG=/var/lib/rancher/k3s/k3s.yaml k3s kubectl "$@"
+    ssh_node 1 "$rotated" sudo env KUBECONFIG=/var/lib/rancher/k3s/k3s.yaml k3s kubectl "$@"
 }
 cluster_ready() {
     for attempt in {1..65}; do
-        if ssh_node 1 "$work/rotated" 'sudo systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
-           ssh_node 2 "$work/admin" 'sudo systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
+        if ssh_node 1 "$rotated" 'sudo systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
+           ssh_node 2 "$admin" 'sudo systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
            kubectl wait --for=condition=Ready nodes/server nodes/agent --timeout=3s 2>/dev/null; then
             return 0
         fi
@@ -256,7 +248,7 @@ cluster_ready() {
     echo "The K3s server and agent did not become ready." >&2
     return 1
 }
-if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
+if "$check_k3s"; then
     cat > "$work/server.yaml" <<'YAML'
 node-ip: 192.168.77.1
 node-name: server
@@ -281,10 +273,10 @@ YAML
             sudo hydaelyn-k3s stage
             sudo hydaelyn-k3s activate' < "$work/$role.raw"
     }
-    install_role 1 "$work/rotated" server
-    ssh_node 1 "$work/rotated" sudo cat /var/lib/rancher/k3s/server/agent-token |
-        ssh_node 2 "$work/admin" 'sudo install -m 0600 /dev/stdin /var/lib/hydaelyn/k3s/agent-token'
-    install_role 2 "$work/admin" agent
+    install_role 1 "$rotated" server
+    ssh_node 1 "$rotated" sudo cat /var/lib/rancher/k3s/server/agent-token |
+        ssh_node 2 "$admin" 'sudo install -m 0600 /dev/stdin /var/lib/hydaelyn/k3s/agent-token'
+    install_role 2 "$admin" agent
     cluster_ready
     cat <<'YAML' | kubectl apply -f -
 apiVersion: v1
@@ -315,70 +307,67 @@ YAML
     kubectl -n kube-system rollout status deployment/coredns --timeout=180s
     kubectl exec hydaelyn-net-client -- nslookup kubernetes.default.svc.cluster.local
 fi
-if [[ -n ${HYDAELYN_TEST_UPDATE_VERSION:-} ]]; then
-    candidate=$(scripts/version "$HYDAELYN_TEST_UPDATE_VERSION")
-    origin=$HYDAELYN_TEST_UPDATE_ORIGIN/base
-    publish_fixture() {
-        local release=$1
-        rm -f "$origin"/hydaelyn_* "$origin/SHA256SUMS.gpg"
-        cp --reflink=auto "$dist_root/$release/base/"* "$origin/"
-        (cd "$origin" && sha256sum -b -- *.erofs *.verity *.efi) > "$origin/SHA256SUMS"
-        scripts/sign "$release_signer" "$origin/SHA256SUMS" "$origin/SHA256SUMS.gpg"
+if "$check_rollback" || "$check_k3s"; then
+    origin=$work/www/base
+    publish_base() {
+        rm -f "$origin/"*
+        cp --reflink=auto "$fixtures/$1/"* "$origin/"
     }
-    publish_fixture "$candidate"
+    publish_base candidate
     update='sudo systemctl start hydaelyn-update.service'
-    expected_failure() {
-        if ssh_node 1 "$work/rotated" "$update"; then
-            echo "Invalid update succeeded." >&2
-            exit 1
-        fi
-    }
+    if "$check_rollback"; then
+        expected_failure() {
+            if ssh_node 1 "$rotated" "$update"; then
+                echo "Invalid update succeeded." >&2
+                exit 1
+            fi
+        }
 
-    # A checksum with an invalid detached signature must fail before download.
-    cp "$origin/SHA256SUMS.gpg" "$work/good.sig"
-    printf 'bad signature\n' > "$origin/SHA256SUMS.gpg"
-    expected_failure
-    cp "$work/good.sig" "$origin/SHA256SUMS.gpg"
+        # A checksum with an invalid detached signature must fail before download.
+        cp "$origin/SHA256SUMS.gpg" "$work/good.sig"
+        printf 'bad signature\n' > "$origin/SHA256SUMS.gpg"
+        expected_failure
+        cp "$work/good.sig" "$origin/SHA256SUMS.gpg"
 
-    # A signed checksum does not make a modified or missing object acceptable.
-    uki="$origin/hydaelyn_$candidate.efi"
-    mv "$uki" "$work/good.efi"
-    printf 'bad payload\n' > "$uki"
-    expected_failure
-    rm "$uki"
-    expected_failure
-    mv "$work/good.efi" "$uki"
+        # A signed checksum does not make a modified or missing object acceptable.
+        uki="$origin/hydaelyn_$candidate.efi"
+        mv "$uki" "$work/good.efi"
+        printf 'bad payload\n' > "$uki"
+        expected_failure
+        rm "$uki"
+        expected_failure
+        mv "$work/good.efi" "$uki"
+    fi
 
-    ssh_node 1 "$work/rotated" "$update"
-    [[ $(guest_version 1 "$work/rotated") == "$version" ]]
-    reboot_node 1 "$work/rotated"
-    [[ $(guest_version 1 "$work/rotated") == "$candidate" ]]
-    if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
-        ssh_node 2 "$work/admin" "$update"
-        reboot_node 2 "$work/admin"
-        [[ $(guest_version 2 "$work/admin") == "$candidate" ]]
+    ssh_node 1 "$rotated" "$update"
+    [[ $(guest_version 1 "$rotated") == "$version" ]]
+    reboot_node 1 "$rotated"
+    [[ $(guest_version 1 "$rotated") == "$candidate" ]]
+    if "$check_k3s"; then
+        ssh_node 2 "$admin" "$update"
+        reboot_node 2 "$admin"
+        [[ $(guest_version 2 "$admin") == "$candidate" ]]
         cluster_ready
     fi
-    # Boot the previous, still-installed image to check independent fleet state.
-    ssh_node 1 "$work/rotated" "sudo bootctl set-oneshot hydaelyn_$version.efi"
-    reboot_node 1 "$work/rotated"
-    [[ $(guest_version 1 "$work/rotated") == "$version" ]]
-    if ssh_node 1 "$work/admin" true 2>/dev/null; then
-        echo "OS rollback restored a revoked key." >&2
-        exit 1
-    fi
-    if [[ -n ${HYDAELYN_TEST_FAILED_VERSION:-} ]]; then
-        failed=$(scripts/version "$HYDAELYN_TEST_FAILED_VERSION")
-        reboot_node 1 "$work/rotated"
-        [[ $(guest_version 1 "$work/rotated") == "$candidate" ]]
-        publish_fixture "$failed"
-        ssh_node 1 "$work/rotated" "$update"
-        ssh_node 1 "$work/rotated" 'sudo systemctl reboot' || true
+    if "$check_rollback"; then
+        # Boot the previous, still-installed image to check independent fleet state.
+        ssh_node 1 "$rotated" "sudo bootctl set-oneshot hydaelyn_$version.efi"
+        reboot_node 1 "$rotated"
+        [[ $(guest_version 1 "$rotated") == "$version" ]]
+        if ssh_node 1 "$admin" true 2>/dev/null; then
+            echo "OS rollback restored a revoked key." >&2
+            exit 1
+        fi
+        reboot_node 1 "$rotated"
+        [[ $(guest_version 1 "$rotated") == "$candidate" ]]
+        publish_base failed
+        ssh_node 1 "$rotated" "$update"
+        ssh_node 1 "$rotated" 'sudo systemctl reboot' || true
         recovered=false
         for attempt in {1..110}; do
             failures=$(grep -c 'Failed to start .*Check the Hydaelyn boot' "$work/serial.1" || true)
             if [[ $failures == 3 ]] &&
-                [[ $(guest_version 1 "$work/rotated" 2>/dev/null) == "$candidate" ]]; then
+                [[ $(guest_version 1 "$rotated" 2>/dev/null) == "$candidate" ]]; then
                 recovered=true
                 break
             fi
@@ -387,7 +376,8 @@ if [[ -n ${HYDAELYN_TEST_UPDATE_VERSION:-} ]]; then
         "$recovered"
     fi
 else
-    reboot_node 1 "$work/rotated"
+    reboot_node 1 "$rotated"
 fi
-[[ $(ssh_node 1 "$work/rotated" cat /etc/machine-id) == "$first" ]]
-[[ $(ssh_node 1 "$work/rotated" cat /var/lib/hydaelyn/boot-smoke) == persists ]]
+[[ $(ssh_node 1 "$rotated" uname -n) == hydaelyn-enrolled ]]
+[[ $(ssh_node 1 "$rotated" cat /etc/machine-id) == "$first" ]]
+[[ $(ssh_node 1 "$rotated" cat /var/lib/hydaelyn/boot-smoke) == persists ]]

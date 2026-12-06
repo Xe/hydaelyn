@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( $# != 1 )); then
+    echo "Usage: tests/build-smoke-fixtures DIRECTORY" >&2
+    exit 2
+fi
+mkdir -p "$1" mkosi.work
+fixtures=$(realpath "$1")
+common=$fixtures/common
+if [[ -e $common ]]; then
+    echo "Smoke fixtures already exist at $fixtures." >&2
+    exit 1
+fi
+work=$(mktemp -d "$PWD/mkosi.work/fixture-build.XXXXXXXX")
+smoke=v2000.01.01
+candidate=$smoke.1
+failed=v2000.01.02
+port=${HYDAELYN_TEST_HTTPS_PORT:-18443}
+origin=https://10.0.2.2:$port
+export GNUPGHOME=$work/gnupg
+export HYDAELYN_EXTRA_TREE=$work/tree
+export HYDAELYN_OUTPUT_DIR=$work/dist
+cleanup() {
+    gpgconf --homedir "$GNUPGHOME" --kill gpg-agent || true
+    if (( rc != 0 )) && [[ ${HYDAELYN_KEEP_TEST_STATE:-} == 1 ]]; then
+        echo "Fixture build data: $work"
+    else
+        rm -rf "$work"
+    fi
+}
+trap 'rc=$?; cleanup' EXIT
+install -d -m 0700 "$GNUPGHOME"
+trust="$HYDAELYN_EXTRA_TREE/etc/ca-certificates/trust-source/anchors"
+mkdir -p "$trust" "$common/fleet"
+printf '%s %s\n' "$smoke" "$candidate" > "$common/versions"
+printf '%s\n' "$port" > "$common/port"
+
+# These credentials are disposable and trust only the smoke-test images.
+gpg --batch --passphrase '' --quick-generate-key 'Hydaelyn VM test' nistp384 sign 1d
+signer=$(gpg --batch --with-colons --list-keys 'Hydaelyn VM test' | awk -F: '$1=="fpr" {print $10; exit}')
+gpg --batch --export "$signer" > "$work/trust.gpg"
+gpg --batch --passphrase '' --quick-generate-key 'Hydaelyn fleet test' nistp384 sign 1d
+fleet_signer=$(gpg --batch --with-colons --list-keys 'Hydaelyn fleet test' | awk -F: '$1=="fpr" {print $10; exit}')
+gpg --batch --export "$fleet_signer" > "$work/fleet.gpg"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 1 \
+    -subj '/CN=Hydaelyn VM test' -addext 'subjectAltName=IP:10.0.2.2' \
+    -keyout "$common/tls.key" -out "$common/tls.crt"
+cp "$common/tls.crt" "$trust/smoke.crt"
+
+for node in 1 2; do
+    network_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/network"
+    mkdir -p "$network_dir"
+    cat > "$network_dir/10-smoke-$node.link" <<LINK
+[Match]
+MACAddress=52:54:00:11:00:0$node
+[Link]
+Name=cluster
+LINK
+    cat > "$network_dir/10-smoke-$node.network" <<NETWORK
+[Match]
+MACAddress=52:54:00:11:00:0$node
+[Link]
+RequiredForOnline=no
+[Network]
+Address=192.168.77.$node/24
+NETWORK
+done
+
+# Measure the base image before any configuration or system extension is active.
+unit_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/system"
+mkdir -p "$unit_dir/multi-user.target.wants"
+cat > "$unit_dir/hydaelyn-idle-memory.service" <<'UNIT'
+[Unit]
+Description=Measure unconfigured Hydaelyn idle memory
+After=hydaelyn-sshd.service network-online.target
+Wants=network-online.target
+ConditionPathExists=!/var/lib/confexts/fleet.raw
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/hydaelyn-idle-memory
+UNIT
+mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
+cat > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory" <<'SCRIPT'
+#!/usr/bin/bash
+set -euo pipefail
+sleep 20
+measurement=$(awk '
+    /^MemTotal:/ {total = $2}
+    /^MemAvailable:/ {available = $2}
+    END {print "HYDAELYN_IDLE_MEMORY_KIB", total, available, total - available}
+' /proc/meminfo)
+printf '<3>%s\n' "$measurement" > /dev/kmsg
+SCRIPT
+chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory"
+ln -s ../hydaelyn-idle-memory.service "$unit_dir/multi-user.target.wants/"
+for version in "$smoke" "$candidate"; do
+    scripts/build "$version" "$origin" "$work/trust.gpg" "$work/fleet.gpg"
+done
+mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
+printf '#!/usr/bin/bash\nexit 1\n' > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
+chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
+scripts/build "$failed" "$origin" "$work/trust.gpg" "$work/fleet.gpg"
+
+mv "$HYDAELYN_OUTPUT_DIR/$smoke/install/hydaelyn_$smoke.qcow2" "$common/boot.qcow2"
+sign_base() {
+    local release=$1 directory=$2
+    mv "$HYDAELYN_OUTPUT_DIR/$release/base" "$directory"
+    (cd "$directory" && sha256sum -b -- *.erofs *.verity *.efi) > "$directory/SHA256SUMS"
+    scripts/sign "$signer" "$directory/SHA256SUMS" "$directory/SHA256SUMS.gpg"
+}
+sign_base "$candidate" "$fixtures/candidate"
+sign_base "$failed" "$fixtures/failed"
+if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
+    scripts/build-k3s "$candidate"
+    mv "$HYDAELYN_OUTPUT_DIR/$candidate/k3s" "$fixtures/k3s"
+    fsck.erofs "$fixtures/k3s/k3s_$candidate.raw"
+    (cd "$fixtures/k3s" && sha256sum -b -- *.raw) > "$fixtures/k3s/SHA256SUMS"
+    scripts/sign "$signer" "$fixtures/k3s/SHA256SUMS" "$fixtures/k3s/SHA256SUMS.gpg"
+fi
+
+make_bundle() {
+    local revision=$1 identity=$2 directory=$3
+    ssh-keygen -q -t ed25519 -N '' -f "$common/$identity"
+    python3 - "$common/$identity.pub" <<'PYTHON' > "$work/users.json"
+import json, pathlib, sys
+key = pathlib.Path(sys.argv[1]).read_text().strip()
+print(json.dumps([{"name": "fleet-admin", "uid": 21000, "admin": True, "keys": [key]}]))
+PYTHON
+    scripts/build-fleet test "$revision" "$work/users.json" "$fleet_signer" "$directory"
+    rm "$common/$identity.pub"
+}
+make_bundle v2026.01.01 admin "$common/fleet/initial"
+make_bundle v2026.01.01.1 rotated "$common/fleet/rotated"
+rm "$common/fleet/rotated/enroll.img"
+scripts/sign "$signer" "$common/fleet/rotated/SHA256SUMS" "$common/fleet/release-signature.gpg"
+
+cat > "$work/user-data" <<YAML
+#cloud-config
+hostname: hydaelyn-enrolled
+write_files:
+  - path: /var/lib/hydaelyn/fleet-seed-url
+    owner: root:root
+    permissions: '0600'
+    content: |
+      $origin/fleets/test
+YAML
+printf 'instance-id: hydaelyn-fleet-smoke\n' > "$work/meta-data"
+mkfs.vfat -n CIDATA -C "$common/cloud-init.img" 1024
+mcopy -i "$common/cloud-init.img" "$work/user-data" "$work/meta-data" ::
