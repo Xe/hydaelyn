@@ -1,0 +1,9 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+[[ ! -L /var/lib/confexts/fleet.raw ]] || exit 0
+udevadm wait --timeout=15 /dev/disk/by-label/HYDAELYN || exit 0
+medium=$(mktemp -d /run/hydaelyn-enroll.XXXXXXXX)
+trap 'umount "$medium"; rmdir "$medium"' EXIT
+mount -t vfat -o ro,nosuid,nodev,noexec /dev/disk/by-label/HYDAELYN "$medium"
+hydaelyn-enroll "$medium" --offline

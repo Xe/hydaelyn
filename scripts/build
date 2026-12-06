@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if (( $# != 4 )); then
+    echo "Usage: scripts/build VERSION UPDATE_URL RELEASE_KEYRING FLEET_KEYRING" >&2
+    exit 2
+fi
+
+version=$(scripts/version "$1")
+url=${2%/}
+[[ $url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]+)?$ ]] || {
+    echo "Use an HTTPS update URL with no query or credentials." >&2
+    exit 2
+}
+[[ -s $3 && -s $4 ]] || {
+    echo "Supply the exported release and fleet OpenPGP keyrings." >&2
+    exit 2
+}
+[[ $(mkosi --version) == 'mkosi 26' ]] || {
+    echo "Install mkosi 26." >&2
+    exit 2
+}
+
+mkdir -p mkosi.output
+output=$(mktemp -d "$PWD/mkosi.output/.build.XXXXXXXX")
+tree=$(mktemp -d)
+trap 'rm -rf "$tree" "$output"' EXIT
+if [[ -n ${HYDAELYN_EXTRA_TREE:-} ]]; then
+    install -d "$tree/root"
+    cp -a "$HYDAELYN_EXTRA_TREE/." "$tree/root/"
+fi
+install -D -m 0644 "$3" "$tree/root/usr/lib/systemd/import-pubring.pgp"
+install -D -m 0644 "$4" "$tree/root/usr/lib/hydaelyn/fleet-pubring.gpg"
+for transfer in mkosi.extra/usr/lib/sysupdate*.d/*.transfer; do
+    target="$tree/root/${transfer#mkosi.extra/}"
+    mkdir -p "$(dirname "$target")"
+    sed "s|@UPDATE_URL@|$url|g" "$transfer" > "$target"
+done
+# Use a real, empty file to stop mkosi adding a second default initrd.
+touch "$tree/empty.initrd"
+
+mkosi --image-version="$version" --extra-tree="$tree/root" --initrd="$tree/empty.initrd" --output-directory="$output" build
+
+shopt -s nullglob
+stem="$output/hydaelyn_$version"
+roots=("$stem".root-x86-64.*.raw)
+hashes=("$stem".root-x86-64-verity.*.raw)
+if [[ ${#roots[@]} != 1 || ${#hashes[@]} != 1 ]]; then
+    echo "Expected one EROFS root and one verity partition." >&2
+    exit 1
+fi
+dest="${HYDAELYN_OUTPUT_DIR:-dist}/$version"
+stage=$(mktemp -d "$output/.dist.XXXXXXXX")
+mkdir -p "$stage/base" "$stage/install"
+root_uuid=${roots[0]%.raw}
+hash_uuid=${hashes[0]%.raw}
+root_uuid=${root_uuid##*.}
+hash_uuid=${hash_uuid##*.}
+root_hash=$(< "$stem.roothash")
+[[ $root_hash == "$root_uuid$hash_uuid" ]]
+root_image="$stage/base/hydaelyn_${version}_$root_uuid.erofs"
+hash_image="$stage/base/hydaelyn_${version}_$hash_uuid.verity"
+cp --reflink=auto "${roots[0]}" "$root_image"
+cp --reflink=auto "${hashes[0]}" "$hash_image"
+# Export the verity-covered bytes without the unused space reserved in each slot.
+verity_header=$(LC_ALL=C veritysetup dump "$hash_image")
+data_blocks=$(awk '/^Data blocks:/ {print $3}' <<< "$verity_header")
+data_block_size=$(awk '/^Data block size:/ {print $4}' <<< "$verity_header")
+hash_size=$(awk '/^Hash device size:/ {print $4}' <<< "$verity_header")
+[[ $data_blocks =~ ^[1-9][0-9]*$ && $data_block_size =~ ^[1-9][0-9]*$ && $hash_size =~ ^[1-9][0-9]*$ ]]
+truncate -s "$((data_blocks * data_block_size))" "$root_image"
+truncate -s "$hash_size" "$hash_image"
+veritysetup verify "$root_image" "$hash_image" "$root_hash"
+cp "$stem.efi" "$stage/base/"
+qemu-img convert -m 2 -f raw -O qcow2 "$stem.raw" "$stage/install/hydaelyn_$version.qcow2"
+cp "$stem.osrelease" "$stem.roothash" "$stage/install/"
+for manifest in "$stem".manifest "$stem".manifest.json; do
+    if [[ -f $manifest ]]; then cp "$manifest" "$stage/install/"; fi
+done
+mkdir -p "$dest/base" "$dest/install"
+rm -f "$dest/base"/hydaelyn_"${version}"_*.{erofs,verity}
+mv -f "$stage/base/"* "$dest/base/"
+mv -f "$stage/install/"* "$dest/install/"

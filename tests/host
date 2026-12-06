@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+while IFS= read -r script; do
+    bash -n "$script"
+done < <(rg -l '^#!/usr/bin/(env )?bash$' scripts tests mkosi.extra extensions)
+python3 - <<'PY'
+import ast
+from pathlib import Path
+for name in ("scripts/version", "scripts/build-fleet", "tests/https-server.py"):
+    ast.parse(Path(name).read_text(), filename=name)
+PY
+[[ $(scripts/version v2026.12.06) = v2026.12.06 ]]
+[[ $(scripts/version v2026.12.06.1) = v2026.12.06.1 ]]
+for invalid in v2026.02.29 v2026.13.01 v2026.12.06.0 v2026.12.06.01 2026.12.06; do
+    if scripts/version "$invalid" >/dev/null 2>&1; then
+        echo "Accepted invalid tag $invalid" >&2
+        exit 1
+    fi
+done
+systemd-analyze compare-versions v2026.12.06 lt v2026.12.06.1
+systemd-analyze compare-versions v2026.12.06.9 lt v2026.12.06.10
+systemd-analyze compare-versions v2026.12.06.10 lt v2026.12.07
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+touch "$work/initrd"
+mkosi --image-version=v2026.12.06 --initrd="$work/initrd" summary > "$work/summary"
+grep -F 'hydaelyn_v2026.12.06.raw' "$work/summary"
+grep -F 'Unified Kernel Images: unsigned' "$work/summary"
+printf 'server: https://192.0.2.1:6443\n' > "$work/agent.yaml"
+scripts/build-k3s-role agent "$work/agent.yaml" "$work/k3s-role.raw"
+fsck.erofs "$work/k3s-role.raw"

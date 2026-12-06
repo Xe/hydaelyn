@@ -1,0 +1,6 @@
+/mkosi.output/
+/mkosi.cache/
+/mkosi.work/
+/dist/
+/__pycache__/
+__pycache__/

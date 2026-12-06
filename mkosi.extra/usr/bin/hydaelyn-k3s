@@ -1,0 +1,52 @@
+#!/usr/bin/bash
+set -euo pipefail
+[[ $EUID = 0 ]]
+state=/var/lib/hydaelyn
+install -d -m 0755 "$state/k3s-staged" "$state/k3s-images" /var/lib/extensions
+exec 9>"$state/k3s.lock"
+flock 9
+case ${1:-} in
+    stage)
+        /usr/lib/systemd/systemd-sysupdate --component=k3s vacuum
+        exec /usr/lib/systemd/systemd-sysupdate --component=k3s update
+        ;;
+    activate)
+        [[ -f /etc/hydaelyn/k3s.yaml ]] || {
+            echo "Install the K3s role configuration first." >&2
+            exit 1
+        }
+        candidate=$(readlink -e "$state/k3s-staged/current")
+        [[ $candidate == "$state/k3s-staged/k3s_"*.raw ]]
+        image=$state/k3s-images/${candidate##*/}
+        active=/var/lib/extensions/k3s.raw
+        previous=$(readlink "$active" || true)
+        if [[ $previous == "$image" ]] && systemctl is-active --quiet hydaelyn-k3s.service; then
+            exit 0
+        fi
+        tmp=$(mktemp -d "$state/k3s-images/.stage.XXXXXXXX")
+        trap 'rm -rf "$tmp"' EXIT
+        install -m 0644 "$candidate" "$tmp/image"
+        mv -Tf "$tmp/image" "$image"
+        sync -f "$state/k3s-images"
+        switch_image() {
+            ln -s "$1" "$tmp/k3s.raw"
+            mv -Tf "$tmp/k3s.raw" "$active"
+            sync -f /var/lib/extensions
+        }
+        if [[ -n $previous ]]; then systemctl stop hydaelyn-k3s.service; fi
+        switch_image "$image"
+        if ! systemd-sysext refresh ||
+           ! systemctl daemon-reload ||
+           ! systemctl start hydaelyn-k3s.service; then
+            systemctl stop hydaelyn-k3s.service || true
+            # Keep the last selected image for operator-led recovery. An
+            # automatic downgrade can be incompatible with the new datastore.
+            echo "K3s activation failed. Inspect the K3s journal before recovery." >&2
+            exit 1
+        fi
+        ;;
+    *)
+        echo "Usage: hydaelyn-k3s stage|activate" >&2
+        exit 2
+        ;;
+esac

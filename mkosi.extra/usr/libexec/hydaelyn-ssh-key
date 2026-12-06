@@ -1,0 +1,6 @@
+#!/usr/bin/bash
+set -euo pipefail
+key=/var/lib/hydaelyn/ssh/ssh_host_ed25519_key
+if [[ ! -s $key ]]; then
+    ssh-keygen -q -t ed25519 -N '' -f "$key"
+fi

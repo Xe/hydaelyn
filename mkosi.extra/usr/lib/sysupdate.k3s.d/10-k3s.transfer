@@ -1,0 +1,12 @@
+[Source]
+Type=url-file
+Path=@UPDATE_URL@/k3s
+MatchPattern=k3s_@v.raw
+
+[Target]
+Type=regular-file
+Path=/var/lib/hydaelyn/k3s-staged
+MatchPattern=k3s_@v.raw
+CurrentSymlink=/var/lib/hydaelyn/k3s-staged/current
+InstancesMax=2
+Mode=0644

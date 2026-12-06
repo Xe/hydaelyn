@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Build a signed fleet configuration extension and its enrollment disk."""
+import argparse
+import datetime
+import json
+import pathlib
+import re
+import subprocess
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent
+NAME = re.compile(r"[a-z][a-z0-9_-]{0,30}")
+KEY = re.compile(r"(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*(?: [^\r\n]*)?")
+ADMIN_GROUP = "hydaelyn-admin"
+ADMIN_GID = 59999
+
+
+def run(*arguments, **kwargs):
+    return subprocess.run(arguments, check=True, **kwargs)
+
+
+def write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data, encoding="utf-8")
+
+
+def record(directory, filename, value):
+    write(directory / filename, json.dumps(value) + "\n")
+
+
+def build_records(tree, users):
+    if not isinstance(users, list) or not users:
+        raise ValueError("The fleet must contain users")
+    names, ids = set(), set()
+    directory = tree / "etc/userdb"
+    homes = []
+    has_admin = False
+    for user in users:
+        name, uid, keys = user["name"], user["uid"], user["keys"]
+        admin = user.get("admin", False)
+        if not NAME.fullmatch(name) or name == ADMIN_GROUP or name in names:
+            raise ValueError(f"Invalid or duplicate name: {name}")
+        if type(uid) is not int or not 20000 <= uid < ADMIN_GID or uid in ids:
+            raise ValueError(f"Invalid or duplicate UID: {uid}")
+        if not isinstance(keys, list) or not keys or not all(KEY.fullmatch(key) for key in keys):
+            raise ValueError(f"Invalid SSH public key for {name}")
+        if type(admin) is not bool:
+            raise ValueError(f"Invalid admin flag for {name}")
+        for key in keys:
+            run("ssh-keygen", "-l", "-f", "/dev/stdin", input=key + "\n",
+                text=True, stdout=subprocess.DEVNULL)
+        names.add(name)
+        ids.add(uid)
+        home = f"/var/home/{name}"
+        record(directory, f"{name}.user", {
+            "userName": name, "uid": uid, "gid": uid, "disposition": "regular",
+            "homeDirectory": home, "shell": "/usr/bin/bash",
+        })
+        restricted = directory / f"{name}.user-privileged"
+        record(directory, restricted.name, {"privileged": {"sshAuthorizedKeys": keys}})
+        restricted.chmod(0o600)
+        (directory / f"{uid}.user-privileged").symlink_to(restricted.name)
+        record(directory, f"{name}.group", {
+            "groupName": name, "gid": uid, "disposition": "regular",
+        })
+        (directory / f"{uid}.user").symlink_to(f"{name}.user")
+        (directory / f"{uid}.group").symlink_to(f"{name}.group")
+        record(directory, f"{name}:{name}.membership", {})
+        if admin:
+            record(directory, f"{name}:{ADMIN_GROUP}.membership", {})
+            has_admin = True
+        homes.append(f"d {home} 0700 {uid} {uid} -")
+    if not has_admin:
+        raise ValueError("The fleet must contain an admin")
+    record(directory, f"{ADMIN_GROUP}.group", {
+        "groupName": ADMIN_GROUP, "gid": ADMIN_GID, "disposition": "regular",
+    })
+    (directory / f"{ADMIN_GID}.group").symlink_to(f"{ADMIN_GROUP}.group")
+    write(tree / "etc/tmpfiles.d/hydaelyn-fleet.conf", "\n".join(homes) + "\n")
+    write(tree / "etc/extension-release.d/extension-release.fleet",
+          "ID=hydaelyn\nCONFEXT_LEVEL=1\nCONFEXT_SCOPE=system\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("fleet")
+    parser.add_argument("version")
+    parser.add_argument("users", type=pathlib.Path)
+    parser.add_argument("signing_key")
+    parser.add_argument("output", type=pathlib.Path)
+    args = parser.parse_args()
+    if not NAME.fullmatch(args.fleet):
+        parser.error("Invalid fleet name")
+    run(str(ROOT / "version"), args.version, stdout=subprocess.DEVNULL)
+    date = datetime.date.fromisoformat(args.version[1:11].replace(".", "-"))
+    timestamp = (date - datetime.date(1970, 1, 1)).days * 86400
+    with tempfile.TemporaryDirectory() as tmp:
+        work = pathlib.Path(tmp)
+        tree = work / "tree"
+        build_records(tree, json.loads(args.users.read_text(encoding="utf-8")))
+        bundle = f"fleet_{args.fleet}_{args.version}.raw"
+        run("mkfs.erofs", "-d0", "-zzstd", "--workers=2", "-T", str(timestamp), "--all-root",
+            str(work / bundle), str(tree))
+        with (work / "SHA256SUMS").open("wb") as manifest:
+            run("sha256sum", "--binary", bundle, cwd=work, stdout=manifest)
+        run(str(ROOT / "sign"), args.signing_key, str(work / "SHA256SUMS"),
+            str(work / "SHA256SUMS.gpg"))
+        medium = work / "enroll.img"
+        run("mkfs.vfat", "-n", "HYDAELYN", "-C", str(medium), "32768")
+        run("mcopy", "-i", str(medium), str(work / bundle),
+            str(work / "SHA256SUMS"), str(work / "SHA256SUMS.gpg"), "::")
+        args.output.mkdir(parents=True, exist_ok=True)
+        for name in (bundle, "SHA256SUMS", "SHA256SUMS.gpg", "enroll.img"):
+            (args.output / name).write_bytes((work / name).read_bytes())
+
+
+if __name__ == "__main__":
+    main()

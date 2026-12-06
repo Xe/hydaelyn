@@ -1,0 +1,103 @@
+name: Hydaelyn
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: CalVer for the K3s component
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TIGRIS_BUCKET: ${{ vars.TIGRIS_BUCKET }}
+      RELEASE_PUBLIC_KEY: ${{ vars.HYDAELYN_RELEASE_PUBLIC_KEY }}
+      FLEET_PUBLIC_KEY: ${{ vars.HYDAELYN_FLEET_PUBLIC_KEY }}
+      REQUESTED_VERSION: ${{ inputs.version }}
+      REF_TYPE: ${{ github.ref_type }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          docker build -t hydaelyn-builder - <<'CONTAINER'
+          FROM registry.fedoraproject.org/fedora:44
+          RUN dnf -y install mkosi-26 mkosi-system-deps archlinux-keyring pacman qemu-system-x86-core qemu-img edk2-ovmf dosfstools mtools openssl cryptsetup gnupg2 openssh-clients erofs-utils ripgrep && dnf clean all
+          CONTAINER
+      - name: Build and test
+        run: |
+          docker run --rm --privileged -v "$GITHUB_WORKSPACE:/src" -w /src \
+            -e GITHUB_EVENT_NAME -e GITHUB_REF_NAME -e TIGRIS_BUCKET -e RELEASE_PUBLIC_KEY \
+            -e FLEET_PUBLIC_KEY -e REQUESTED_VERSION -e REF_TYPE hydaelyn-builder bash -euo pipefail -c '
+              tests/host
+              HYDAELYN_TEST_K3S=1 tests/release-smoke
+              if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+                scripts/build-k3s "$REQUESTED_VERSION"
+                exit
+              fi
+              if [[ $GITHUB_EVENT_NAME == push && $REF_TYPE == tag ]]; then
+                export GNUPGHOME=$(mktemp -d)
+                trap '\''rm -rf "$GNUPGHOME"'\'' EXIT
+                printf "%s" "$RELEASE_PUBLIC_KEY" | base64 -d > "$GNUPGHOME/release.gpg"
+                printf "%s" "$FLEET_PUBLIC_KEY" | base64 -d > "$GNUPGHOME/fleet.gpg"
+                test -s "$GNUPGHOME/release.gpg"
+                test -s "$GNUPGHOME/fleet.gpg"
+                scripts/build "$GITHUB_REF_NAME" "https://$TIGRIS_BUCKET.t3.tigrisfiles.io/stable/x86-64" \
+                  "$GNUPGHOME/release.gpg" "$GNUPGHOME/fleet.gpg"
+                scripts/build-k3s "$GITHUB_REF_NAME"
+              fi
+            '
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        with:
+          name: hydaelyn-release
+          path: dist/
+          if-no-files-found: error
+          compression-level: 1
+
+  publish:
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    concurrency:
+      group: hydaelyn-stable-x86-64
+      cancel-in-progress: false
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.TIGRIS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TIGRIS_SECRET_ACCESS_KEY }}
+      RELEASE_PUBLIC_KEY: ${{ vars.HYDAELYN_RELEASE_PUBLIC_KEY }}
+      RELEASE_PRIVATE_KEY: ${{ secrets.HYDAELYN_RELEASE_PRIVATE_KEY }}
+      RELEASE_SIGNING_FINGERPRINT: ${{ vars.HYDAELYN_RELEASE_SIGNING_FINGERPRINT }}
+      TIGRIS_BUCKET: ${{ vars.TIGRIS_BUCKET }}
+      VERSION: ${{ inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hydaelyn-release
+          path: dist
+      - name: Sign and publish
+        run: |
+          set -euo pipefail
+          export GNUPGHOME=$(mktemp -d)
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s' "$RELEASE_PUBLIC_KEY" | base64 -d > "$GNUPGHOME/release.gpg"
+          gpg --batch --with-colons --show-keys --with-subkey-fingerprint "$GNUPGHOME/release.gpg" |
+            awk -F: -v fingerprint="${RELEASE_SIGNING_FINGERPRINT^^}" '
+              $1 == "fpr" && $10 == fingerprint { found = 1 }
+              END { exit !found }
+            '
+          printf '%s' "$RELEASE_PRIVATE_KEY" | base64 -d | gpg --batch --import
+          scripts/publish "$VERSION" "$TIGRIS_BUCKET" stable/x86-64 "$RELEASE_SIGNING_FINGERPRINT"

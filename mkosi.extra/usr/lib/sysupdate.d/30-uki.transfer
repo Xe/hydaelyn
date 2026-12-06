@@ -1,0 +1,17 @@
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=@UPDATE_URL@/base
+MatchPattern=hydaelyn_@v.efi
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=hydaelyn_@v+@l-@d.efi hydaelyn_@v+@l.efi hydaelyn_@v.efi
+Mode=0644
+TriesLeft=3
+TriesDone=0
+InstancesMax=2

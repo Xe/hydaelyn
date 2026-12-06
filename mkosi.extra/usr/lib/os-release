@@ -1,0 +1,5 @@
+NAME=Hydaelyn
+ID=hydaelyn
+ID_LIKE=arch
+SYSEXT_LEVEL=1
+CONFEXT_LEVEL=1

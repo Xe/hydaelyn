@@ -1,0 +1,14 @@
+[Unit]
+Description=Stage a signed Hydaelyn base update
+Wants=network-online.target
+After=network-online.target
+ConditionVirtualization=!container
+RequiresMountsFor=/var/lib/systemd
+
+[Service]
+Type=oneshot
+TimeoutStartSec=25min
+# Clear incomplete downloads while retaining both complete, bootable versions.
+ExecStartPre=/usr/lib/systemd/systemd-sysupdate vacuum
+ExecStart=/usr/lib/systemd/systemd-sysupdate update
+ExecStartPost=/usr/bin/sync

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if (( $# != 3 )); then
+    echo 'Usage: scripts/sign SIGNING-FINGERPRINT MANIFEST SIGNATURE' >&2
+    exit 2
+fi
+fingerprint=${1^^}
+[[ $fingerprint =~ ^[A-F0-9]{40}$ ]] || {
+    echo 'Use the full OpenPGP signing fingerprint.' >&2
+    exit 2
+}
+if ! gpg --batch --with-colons --with-subkey-fingerprint --list-keys "$fingerprint" |
+    awk -F: -v fingerprint="$fingerprint" '
+        $1 == "pub" || $1 == "sub" {
+            signing = ($4 == 19 && $17 == "nistp384" && $12 ~ /s/)
+        }
+        $1 == "fpr" && signing && $10 == fingerprint { found = 1 }
+        END { exit !found }
+    '; then
+    echo 'The signing key must be an OpenPGP ECDSA P-384 signing key.' >&2
+    exit 2
+fi
+gpg --batch --local-user "$fingerprint!" --digest-algo SHA384 --detach-sign --output "$3" "$2"

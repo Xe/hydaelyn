@@ -1,0 +1,10 @@
+[Unit]
+Description=Stage Hydaelyn base updates daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if (( $# != 4 )); then
+    echo "Usage: scripts/publish VERSION Tigris-BUCKET CHANNEL-PREFIX SIGNING-KEY" >&2
+    exit 2
+fi
+version=$(scripts/version "$1")
+bucket=$2
+prefix=${3%/}
+signer=$4
+[[ $bucket =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ && $prefix =~ ^[a-zA-Z0-9/_-]+$ ]]
+export AWS_REGION=auto AWS_PAGER=
+endpoint=https://t3.storage.dev
+public="https://$bucket.t3.tigrisfiles.io/$prefix"
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+shopt -s nullglob
+
+s3() {
+    aws --endpoint-url "$endpoint" s3api "$@"
+}
+
+# Reuse a key only if the public object already hashes to the same value.
+publish_object() {
+    local file=$1 key=$2 url=$3 digest
+    digest=$(sha256sum "$file")
+    digest=${digest%% *}
+    if ! s3 put-object --bucket "$bucket" --key "$key" --body "$file" \
+        --cache-control 'public,max-age=31536000,immutable' --if-none-match '*' > /dev/null; then
+        echo "Checking existing object $key." >&2
+    fi
+    [[ $(curl --retry 5 --fail --silent --show-error "$url" | sha256sum) == "$digest  -" ]]
+}
+
+publish_component() {
+    local component=$1 directory=$2
+    shift 2
+    local -a files=("$@")
+    local previous="$temp/$component.previous" head current_url status file name
+    local object_pattern='^hydaelyn_(v[0-9.]+)\.efi$'
+    if [[ $component == k3s ]]; then object_pattern='^k3s_(v[0-9.]+)\.raw$'; fi
+    current_url="$public/$component"
+    status=$(curl --retry 5 --silent --show-error --output "$previous" --write-out '%{http_code}' \
+        -H 'Cache-Control: no-cache' "$current_url/SHA256SUMS")
+    case $status in
+        200)
+            while read -r _ name; do
+                if [[ ${name#\*} =~ $object_pattern ]]; then
+                    head=${BASH_REMATCH[1]}
+                    systemd-analyze compare-versions "$version" ge "$head" || {
+                        echo "The publish version precedes $head on $component." >&2
+                        exit 1
+                    }
+                fi
+            done < "$previous"
+            ;;
+        404) ;;
+        *) echo "Cannot read the $component channel head (HTTP $status)." >&2; exit 1 ;;
+    esac
+    for file in "${files[@]}"; do
+        publish_object "$directory/$file" "$prefix/$component/$file" "$current_url/$file"
+    done
+    (cd "$directory" && sha256sum --binary -- "${files[@]}") > "$temp/$component.sums"
+    scripts/sign "$signer" "$temp/$component.sums" "$temp/$component.sig"
+    s3 put-object --bucket "$bucket" --key "$prefix/$component/SHA256SUMS.gpg" \
+        --body "$temp/$component.sig" --cache-control 'no-cache,max-age=0,must-revalidate' > /dev/null
+    s3 put-object --bucket "$bucket" --key "$prefix/$component/SHA256SUMS" \
+        --body "$temp/$component.sums" --cache-control 'no-cache,max-age=0,must-revalidate' > /dev/null
+    for attempt in {1..6}; do
+        if curl -fsS "$current_url/SHA256SUMS" -o "$temp/public.sums" &&
+           curl -fsS "$current_url/SHA256SUMS.gpg" -o "$temp/public.sig" &&
+           cmp -s "$temp/$component.sums" "$temp/public.sums" &&
+           gpg --batch --verify "$temp/public.sig" "$temp/public.sums"; then
+            return 0
+        fi
+        if (( attempt < 6 )); then sleep 2; fi
+    done
+    return 1
+}
+
+dist="dist/$version"
+if [[ -d $dist/base ]]; then
+    roots=("$dist"/base/hydaelyn_"${version}"_*.erofs)
+    hashes=("$dist"/base/hydaelyn_"${version}"_*.verity)
+    [[ ${#roots[@]} = 1 && ${#hashes[@]} = 1 && -f $dist/base/hydaelyn_$version.efi ]]
+    install_image=hydaelyn_$version.qcow2
+    publish_object "$dist/install/$install_image" "$prefix/install/$install_image" "$public/install/$install_image"
+    (cd "$dist/install" && sha256sum --binary "$install_image") > "$temp/$install_image.SHA256SUMS"
+    scripts/sign "$signer" "$temp/$install_image.SHA256SUMS" "$temp/$install_image.SHA256SUMS.gpg"
+    # Key/time can change the signature on a retry. Reuse the original signed checksum.
+    publish_object "$temp/$install_image.SHA256SUMS" "$prefix/install/$install_image.SHA256SUMS" \
+        "$public/install/$install_image.SHA256SUMS"
+    if ! s3 put-object --bucket "$bucket" --key "$prefix/install/$install_image.SHA256SUMS.gpg" \
+        --body "$temp/$install_image.SHA256SUMS.gpg" --if-none-match '*' > /dev/null; then
+        echo "Checking existing installation signature." >&2
+    fi
+    curl -fsS "$public/install/$install_image.SHA256SUMS.gpg" -o "$temp/install.sig"
+    gpg --batch --verify "$temp/install.sig" "$temp/$install_image.SHA256SUMS"
+    publish_component base "$dist/base" "${roots[0]##*/}" "${hashes[0]##*/}" "hydaelyn_$version.efi"
+elif [[ ! -f $dist/k3s/k3s_$version.raw ]]; then
+    echo "No release artifacts found for $version." >&2
+    exit 1
+fi
+if [[ -f $dist/k3s/k3s_$version.raw ]]; then
+    publish_component k3s "$dist/k3s" "k3s_$version.raw"
+fi

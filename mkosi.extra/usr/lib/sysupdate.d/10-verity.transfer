@@ -1,0 +1,15 @@
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=@UPDATE_URL@/base
+MatchPattern=hydaelyn_@v_@u.verity
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=hydaelyn_@v
+MatchPartitionType=root-verity
+PartitionFlags=0
+ReadOnly=yes

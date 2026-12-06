@@ -1,0 +1,16 @@
+[Unit]
+Description=Hydaelyn SSH server
+After=network.target systemd-confext.service systemd-tmpfiles-setup.service systemd-userdbd.socket
+Wants=systemd-userdbd.socket
+RequiresMountsFor=/var/lib/hydaelyn/ssh
+
+[Service]
+Type=exec
+ExecStartPre=/usr/libexec/hydaelyn-ssh-key
+ExecStartPre=/usr/bin/sshd -t
+ExecStart=/usr/bin/sshd -D -e
+ExecReload=/usr/bin/kill -HUP $MAINPID
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

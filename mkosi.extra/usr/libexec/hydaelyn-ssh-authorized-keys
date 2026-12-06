@@ -1,0 +1,7 @@
+#!/usr/bin/bash
+set -euo pipefail
+user=$1
+record=$(getent passwd "$user")
+IFS=: read -r _ _ uid _ <<< "$record"
+[[ $uid =~ ^[0-9]+$ ]] && (( uid >= 20000 && uid < 59999 ))
+exec /usr/bin/userdbctl ssh-authorized-keys "$user"

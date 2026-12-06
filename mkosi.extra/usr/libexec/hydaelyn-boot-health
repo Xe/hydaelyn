@@ -1,0 +1,11 @@
+#!/usr/bin/bash
+set -euo pipefail
+[[ $(findmnt -no FSTYPE /) == erofs ]]
+root=$(findmnt -no SOURCE /)
+IFS= read -r mapper_uuid < "/sys/class/block/$(basename "$(readlink -f "$root")")/dm/uuid"
+[[ $mapper_uuid == CRYPT-VERITY-* ]]
+[[ $(findmnt -no OPTIONS --mountpoint /var) == rw,* ]]
+/usr/lib/systemd/systemd-networkd-wait-online --timeout=45 --any
+if [[ -L /var/lib/confexts/fleet.raw ]]; then
+    systemctl is-active --quiet hydaelyn-sshd.service
+fi

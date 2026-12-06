@@ -1,0 +1,14 @@
+[Unit]
+Description=Enroll Hydaelyn from provisioning media
+DefaultDependencies=no
+After=local-fs.target systemd-udevd.service
+Before=systemd-confext.service systemd-tmpfiles-setup.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+RequiresMountsFor=/var/lib
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/hydaelyn-enroll-media
+
+[Install]
+WantedBy=sysinit.target

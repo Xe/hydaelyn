@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if (( $# != 3 )) || [[ $1 != server && $1 != agent ]]; then
+    echo "Usage: scripts/build-k3s-role server|agent CONFIG_YAML k3s-role.raw" >&2
+    exit 2
+fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+install -D -m 0644 "$2" "$work/etc/hydaelyn/k3s.yaml"
+printf '%s\n' "$1" > "$work/etc/hydaelyn/k3s-role"
+mkdir -p "$work/etc/extension-release.d" "$work/etc/rancher"
+ln -s /var/lib/rancher/node "$work/etc/rancher/node"
+cat > "$work/etc/extension-release.d/extension-release.k3s-role" <<'RELEASE'
+ID=hydaelyn
+CONFEXT_LEVEL=1
+CONFEXT_SCOPE=system
+RELEASE
+mkfs.erofs -d0 -zzstd --workers=2 --all-root "$3" "$work"

@@ -1,0 +1,18 @@
+#!/usr/bin/bash
+set -euo pipefail
+IFS= read -r role < /etc/hydaelyn/k3s-role
+tokens=/var/lib/hydaelyn/k3s
+args=(--config /etc/hydaelyn/k3s.yaml --prefer-bundled-bin)
+case $role in
+    server)
+        args+=(--write-kubeconfig=/var/lib/rancher/k3s/k3s.yaml --write-kubeconfig-mode=0600)
+        ;;
+    agent)
+        args+=(--token-file="$tokens/agent-token")
+        ;;
+    *)
+        echo "Set the K3s role to server or agent." >&2
+        exit 1
+        ;;
+esac
+exec /usr/bin/k3s "$role" "${args[@]}"

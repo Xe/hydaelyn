@@ -1,0 +1,15 @@
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+Path=@UPDATE_URL@/base
+MatchPattern=hydaelyn_@v_@u.erofs
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=hydaelyn_@v
+MatchPartitionType=root
+PartitionFlags=0
+ReadOnly=yes
