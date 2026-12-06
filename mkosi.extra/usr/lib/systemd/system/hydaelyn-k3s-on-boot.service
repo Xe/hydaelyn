@@ -1,0 +1,13 @@
+[Unit]
+Description=Start the installed K3s extension
+After=systemd-sysext.service systemd-confext.service
+ConditionPathExists=/usr/lib/systemd/system/hydaelyn-k3s.service
+ConditionPathExists=/etc/hydaelyn/k3s.yaml
+
+[Service]
+Type=oneshot
+# The initial boot transaction predates the units supplied by a sysext.
+ExecStart=/usr/bin/systemctl --no-block start hydaelyn-k3s.service
+
+[Install]
+WantedBy=multi-user.target

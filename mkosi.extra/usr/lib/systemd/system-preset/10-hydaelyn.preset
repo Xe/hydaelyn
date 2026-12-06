@@ -4,6 +4,7 @@ enable systemd-confext.service
 enable systemd-sysext.service
 enable hydaelyn-enroll.service
 enable hydaelyn-sshd.service
+enable hydaelyn-k3s-on-boot.service
 enable hydaelyn-boot-health.service
 enable systemd-bless-boot.service
 enable hydaelyn-update.timer

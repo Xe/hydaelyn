@@ -16,7 +16,7 @@ cleanup() {
         for i in "${!pids[@]}"; do
             for identity in rotated admin; do
                 if ssh_node "$((i + 1))" "$work/$identity" \
-                    'sudo journalctl -b --no-pager -n 45 -u hydaelyn-k3s.service -u hydaelyn-enroll.service -u systemd-confext.service -u hydaelyn-boot-health.service -u hydaelyn-update.service' 2>/dev/null; then
+                    'sudo journalctl -b --no-pager -n 45 -u hydaelyn-k3s.service -u hydaelyn-k3s-on-boot.service -u systemd-sysext.service -u hydaelyn-enroll.service -u systemd-confext.service -u hydaelyn-boot-health.service -u hydaelyn-update.service' 2>/dev/null; then
                     break
                 fi
             done
@@ -125,17 +125,22 @@ stop_guest() {
 }
 if [[ ${HYDAELYN_TEST_IDLE_MEMORY:-} == 1 ]]; then
     boot 3 unenrolled
+    measurement=
     for attempt in {1..90}; do
+        if measurement=$(rg -aom1 'HYDAELYN_IDLE_MEMORY_KIB [0-9]+ [0-9]+ [0-9]+' "$work/serial.3" 2>/dev/null); then
+            break
+        fi
         if ! kill -0 "${pids[2]}" 2>/dev/null; then break; fi
         sleep 2
     done
-    if kill -0 "${pids[2]}" 2>/dev/null; then
-        echo "The unconfigured VM did not finish its idle measurement." >&2
+    if [[ -z $measurement ]]; then
+        echo "The unconfigured VM did not report idle memory." >&2
         exit 1
     fi
-    wait "${pids[2]}"
+    printf '%s\n' "$measurement"
+    kill "${pids[2]}" 2>/dev/null || true
+    wait "${pids[2]}" 2>/dev/null || true
     unset 'pids[2]'
-    tr -d '\r' < "$work/serial.3" | grep -E '^HYDAELYN_IDLE_MEMORY_KIB [0-9]+ [0-9]+ [0-9]+$'
 fi
 boot 1
 wait_for_ssh 1 "$work/admin"
@@ -191,7 +196,9 @@ kubectl() {
 }
 cluster_ready() {
     for attempt in {1..65}; do
-        if kubectl wait --for=condition=Ready nodes/server nodes/agent --timeout=3s 2>/dev/null; then
+        if ssh_node 1 "$work/rotated" 'sudo systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
+           ssh_node 2 "$work/admin" 'sudo systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
+           kubectl wait --for=condition=Ready nodes/server nodes/agent --timeout=3s 2>/dev/null; then
             return 0
         fi
         sleep 3
@@ -300,8 +307,6 @@ if [[ -n ${HYDAELYN_TEST_UPDATE_VERSION:-} ]]; then
         ssh_node 2 "$work/admin" "$update"
         reboot_node 2 "$work/admin"
         [[ $(guest_version 2 "$work/admin") == "$candidate" ]]
-        ssh_node 1 "$work/rotated" 'sudo systemctl is-active hydaelyn-k3s.service'
-        ssh_node 2 "$work/admin" 'sudo systemctl is-active hydaelyn-k3s.service'
         cluster_ready
     fi
     # Boot the previous, still-installed image to check independent fleet state.

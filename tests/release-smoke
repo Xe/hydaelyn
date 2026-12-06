@@ -62,8 +62,6 @@ ConditionPathExists=!/var/lib/confexts/fleet.raw
 
 [Service]
 Type=simple
-StandardOutput=tty
-TTYPath=/dev/ttyS0
 ExecStart=/usr/libexec/hydaelyn-idle-memory
 UNIT
 mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
@@ -71,13 +69,12 @@ cat > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory" <<'SCRIPT'
 #!/usr/bin/bash
 set -euo pipefail
 sleep 20
-printf '\n'
-awk '
+measurement=$(awk '
     /^MemTotal:/ {total = $2}
     /^MemAvailable:/ {available = $2}
     END {print "HYDAELYN_IDLE_MEMORY_KIB", total, available, total - available}
-' /proc/meminfo
-systemctl --no-block poweroff
+' /proc/meminfo)
+printf '<3>%s\n' "$measurement" > /dev/kmsg
 SCRIPT
 chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory"
 ln -s ../hydaelyn-idle-memory.service "$unit_dir/multi-user.target.wants/"
