@@ -27,6 +27,9 @@ mkdir -p "$trust" "$work/www/base" "$work/www/k3s"
 gpg --batch --passphrase '' --quick-generate-key 'Hydaelyn VM test' nistp384 sign 1d
 signer=$(gpg --batch --with-colons --list-keys 'Hydaelyn VM test' | awk -F: '$1=="fpr" {print $10; exit}')
 gpg --batch --export "$signer" > "$work/trust.gpg"
+gpg --batch --passphrase '' --quick-generate-key 'Hydaelyn fleet test' nistp384 sign 1d
+fleet_signer=$(gpg --batch --with-colons --list-keys 'Hydaelyn fleet test' | awk -F: '$1=="fpr" {print $10; exit}')
+gpg --batch --export "$fleet_signer" > "$work/fleet.gpg"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 1 \
     -subj '/CN=Hydaelyn VM test' -addext 'subjectAltName=IP:10.0.2.2' \
     -keyout "$work/tls.key" -out "$trust/smoke.crt"
@@ -79,12 +82,12 @@ SCRIPT
 chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory"
 ln -s ../hydaelyn-idle-memory.service "$unit_dir/multi-user.target.wants/"
 for version in "$smoke" "$candidate"; do
-    scripts/build "$version" "https://10.0.2.2:$port" "$work/trust.gpg" "$work/trust.gpg"
+    scripts/build "$version" "https://10.0.2.2:$port" "$work/trust.gpg" "$work/fleet.gpg"
 done
 mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
 printf '#!/usr/bin/bash\nexit 1\n' > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
 chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
-scripts/build "$failed" "https://10.0.2.2:$port" "$work/trust.gpg" "$work/trust.gpg"
+scripts/build "$failed" "https://10.0.2.2:$port" "$work/trust.gpg" "$work/fleet.gpg"
 if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
     scripts/build-k3s "$candidate"
     fsck.erofs "$HYDAELYN_OUTPUT_DIR/$candidate/k3s/k3s_$candidate.raw"
@@ -96,4 +99,5 @@ fi
 python3 tests/https-server.py "$work/www" "$trust/smoke.crt" "$work/tls.key" --port "$port" &
 server=$!
 HYDAELYN_TEST_IDLE_MEMORY=1 HYDAELYN_TEST_UPDATE_VERSION=$candidate HYDAELYN_TEST_FAILED_VERSION=$failed HYDAELYN_TEST_UPDATE_ORIGIN=$work/www \
-    tests/vm-smoke "$smoke" "$signer"
+    HYDAELYN_TEST_FLEET_URL="https://10.0.2.2:$port/fleets/test" HYDAELYN_TEST_RELEASE_SIGNER=$signer \
+    tests/vm-smoke "$smoke" "$fleet_signer"

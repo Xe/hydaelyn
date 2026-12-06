@@ -7,6 +7,8 @@ if (( $# != 2 )); then
 fi
 version=$(scripts/version "$1")
 signer=$2
+release_signer=${HYDAELYN_TEST_RELEASE_SIGNER:-$signer}
+fleet_url=${HYDAELYN_TEST_FLEET_URL:-}
 dist_root=${HYDAELYN_OUTPUT_DIR:-dist}
 mkdir -p mkosi.work
 work=$(mktemp -d "$PWD/mkosi.work/vms.XXXXXXXX")
@@ -16,7 +18,7 @@ cleanup() {
         for i in "${!pids[@]}"; do
             for identity in rotated admin; do
                 if ssh_node "$((i + 1))" "$work/$identity" \
-                    'sudo journalctl -b --no-pager -n 45 -u hydaelyn-k3s.service -u hydaelyn-k3s-on-boot.service -u systemd-sysext.service -u hydaelyn-enroll.service -u systemd-confext.service -u hydaelyn-boot-health.service -u hydaelyn-update.service' 2>/dev/null; then
+                    'sudo journalctl -b --no-pager -n 45 -u hydaelyn-k3s.service -u hydaelyn-k3s-on-boot.service -u systemd-sysext.service -u hydaelyn-enroll.service -u systemd-confext.service -u hydaelyn-boot-health.service -u hydaelyn-update.service -u cloud-init-main.service -u hydaelyn-fleet-update.service' 2>/dev/null; then
                     break
                 fi
             done
@@ -46,6 +48,28 @@ PY
 }
 make_bundle v2026.01.01 "$work/admin"
 make_bundle v2026.01.01.1 "$work/rotated"
+publish_fleet() {
+    local revision=$1
+    local origin=$HYDAELYN_TEST_UPDATE_ORIGIN/fleets/test
+    mkdir -p "$origin"
+    cp "$work/$revision/"*.raw "$origin/"
+    cp "$work/$revision/SHA256SUMS" "$work/$revision/SHA256SUMS.gpg" "$origin/"
+}
+if [[ -n $fleet_url ]]; then
+    publish_fleet v2026.01.01
+    cat > "$work/user-data" <<YAML
+#cloud-config
+write_files:
+  - path: /var/lib/hydaelyn/fleet-seed-url
+    owner: root:root
+    permissions: '0600'
+    content: |
+      $fleet_url
+YAML
+    printf 'instance-id: hydaelyn-fleet-smoke\n' > "$work/meta-data"
+    mkfs.vfat -n CIDATA -C "$work/cloud-init.img" 1024
+    mcopy -i "$work/cloud-init.img" "$work/user-data" "$work/meta-data" ::
+fi
 for firmware_dir in /usr/share/edk2/ovmf /usr/share/OVMF; do
     if [[ -f $firmware_dir/OVMF_CODE.fd && -f $firmware_dir/OVMF_VARS.fd ]]; then
         firmware=$firmware_dir
@@ -72,7 +96,13 @@ boot() {
     local index=$1 mode=${2:-enrolled} uuid socket_mode memory=768 cores=1
     local -a cluster=() provision=()
     if [[ $mode == enrolled ]]; then
-        provision=(-drive "if=virtio,format=raw,readonly=on,file=$work/v2026.01.01/enroll.img")
+        if (( index == 1 )) && [[ -n $fleet_url ]]; then
+            if [[ ! -f $work/disk.$index ]]; then
+                provision=(-drive "if=virtio,format=raw,readonly=on,file=$work/cloud-init.img")
+            fi
+        else
+            provision=(-drive "if=virtio,format=raw,readonly=on,file=$work/v2026.01.01/enroll.img")
+        fi
     fi
     if [[ $mode == enrolled && ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
         memory=2048
@@ -144,6 +174,11 @@ if [[ ${HYDAELYN_TEST_IDLE_MEMORY:-} == 1 ]]; then
 fi
 boot 1
 wait_for_ssh 1 "$work/admin"
+if [[ -n $fleet_url ]]; then
+    [[ $(ssh_node 1 "$work/admin" sudo cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
+    ssh_node 1 "$work/admin" 'sudo systemctl is-enabled hydaelyn-fleet-update.timer &&
+        sudo systemctl stop hydaelyn-fleet-update.timer'
+fi
 ssh_node 1 "$work/admin" "sudo bash -s -- '$version'" <<'GUEST'
 set -euo pipefail
 . /usr/lib/os-release
@@ -167,8 +202,23 @@ if [[ ${HYDAELYN_TEST_K3S:-} != 1 ]]; then
     wait_for_ssh 1 "$work/admin"
 fi
 
-tar -C "$work/v2026.01.01.1" --exclude=enroll.img -cf - . |
-    ssh_node 1 "$work/admin" 'sudo bash -c '\''set -e; d=$(mktemp -d); trap "rm -rf $d" EXIT; tar -xf - -C "$d"; hydaelyn-enroll "$d"'\'
+if [[ -n $fleet_url ]]; then
+    origin=$HYDAELYN_TEST_UPDATE_ORIGIN/fleets/test
+    cp "$work/v2026.01.01.1/"*.raw "$origin/"
+    cp "$work/v2026.01.01.1/SHA256SUMS" "$origin/"
+    rm "$origin/SHA256SUMS.gpg"
+    scripts/sign "$release_signer" "$origin/SHA256SUMS" "$origin/SHA256SUMS.gpg"
+    if ssh_node 1 "$work/admin" 'sudo systemctl start hydaelyn-fleet-update.service'; then
+        echo "VM accepted a fleet manifest signed with the OS release key." >&2
+        exit 1
+    fi
+    [[ $(ssh_node 1 "$work/admin" readlink /var/lib/confexts/fleet.raw) == */fleet_test_v2026.01.01.raw ]]
+    publish_fleet v2026.01.01.1
+    ssh_node 1 "$work/admin" 'sudo systemctl start hydaelyn-fleet-update.service'
+else
+    tar -C "$work/v2026.01.01.1" --exclude=enroll.img -cf - . |
+        ssh_node 1 "$work/admin" 'sudo bash -c '\''set -e; d=$(mktemp -d); trap "rm -rf $d" EXIT; tar -xf - -C "$d"; hydaelyn-enroll "$d"'\'
+fi
 wait_for_ssh 1 "$work/rotated"
 if ssh_node 1 "$work/admin" true 2>/dev/null; then
     echo "VM accepted the revoked SSH key." >&2
@@ -273,7 +323,7 @@ if [[ -n ${HYDAELYN_TEST_UPDATE_VERSION:-} ]]; then
         rm -f "$origin"/hydaelyn_* "$origin/SHA256SUMS.gpg"
         cp --reflink=auto "$dist_root/$release/base/"* "$origin/"
         (cd "$origin" && sha256sum -b -- *.erofs *.verity *.efi) > "$origin/SHA256SUMS"
-        scripts/sign "$signer" "$origin/SHA256SUMS" "$origin/SHA256SUMS.gpg"
+        scripts/sign "$release_signer" "$origin/SHA256SUMS" "$origin/SHA256SUMS.gpg"
     }
     publish_fixture "$candidate"
     update='sudo systemctl start hydaelyn-update.service'
