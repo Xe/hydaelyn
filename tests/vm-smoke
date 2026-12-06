@@ -184,6 +184,8 @@ set -euo pipefail
 root=$(findmnt -no SOURCE /)
 grep -q '^CRYPT-VERITY-' "/sys/class/block/$(basename "$(readlink -f "$root")")/dm/uuid"
 [[ $(id -u) == 0 ]]
+[[ $(ssh-keygen -y -f /var/lib/hydaelyn/ssh/ssh_host_ed25519_key | cut -d ' ' -f1) == ssh-ed25519 ]]
+[[ $(ssh-keygen -y -f /var/lib/hydaelyn/ssh/ssh_host_mldsa44_ed25519_key | cut -d ' ' -f1) == ssh-mldsa44-ed25519 ]]
 cat /etc/machine-id
 GUEST
 first=$(ssh_node 1 "$admin" cat /etc/machine-id)

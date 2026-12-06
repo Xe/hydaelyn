@@ -1,6 +1,19 @@
 #!/usr/bin/bash
 set -euo pipefail
-key=/var/lib/hydaelyn/ssh/ssh_host_ed25519_key
-if [[ ! -s $key ]]; then
-    ssh-keygen -q -t ed25519 -N '' -f "$key"
-fi
+umask 077
+
+directory=/var/lib/hydaelyn/ssh
+exec 9>"$directory/.hostkey.lock"
+flock 9
+for algorithm in ed25519 mldsa44-ed25519; do
+    key=$directory/ssh_host_${algorithm//-/_}_key
+    if [[ ! -s $key ]]; then
+        stage=$(mktemp -d "$directory/.hostkey.XXXXXXXX")
+        trap 'rm -rf -- "$stage"' EXIT
+        ssh-keygen -q -t "$algorithm" -N '' -f "$stage/key"
+        mv -Tf "$stage/key.pub" "$key.pub"
+        mv -Tf "$stage/key" "$key"
+        rmdir "$stage"
+        trap - EXIT
+    fi
+done
