@@ -2,18 +2,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if (( $# != 4 )); then
-    echo "Usage: scripts/build VERSION UPDATE_URL RELEASE_KEYRING FLEET_KEYRING" >&2
+if (( $# < 3 || $# > 4 )); then
+    echo "Usage: scripts/build [VERSION] UPDATE_URL RELEASE_KEYRING FLEET_KEYRING" >&2
     exit 2
 fi
 
-version=$(scripts/version "$1")
-url=${2%/}
+if (( $# == 4 )); then
+    version=$(scripts/version "$1")
+    shift
+else
+    version=$(scripts/version)
+fi
+url=${1%/}
 [[ $url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]+)?$ ]] || {
     echo "Use an HTTPS update URL with no query or credentials." >&2
     exit 2
 }
-[[ -s $3 && -s $4 ]] || {
+[[ -s $2 && -s $3 ]] || {
     echo "Supply the exported release and fleet OpenPGP keyrings." >&2
     exit 2
 }
@@ -30,8 +35,8 @@ if [[ -n ${HYDAELYN_EXTRA_TREE:-} ]]; then
     install -d "$tree/root"
     cp -a "$HYDAELYN_EXTRA_TREE/." "$tree/root/"
 fi
-install -D -m 0644 "$3" "$tree/root/usr/lib/systemd/import-pubring.pgp"
-install -D -m 0644 "$4" "$tree/root/usr/lib/hydaelyn/fleet-pubring.gpg"
+install -D -m 0644 "$2" "$tree/root/usr/lib/systemd/import-pubring.pgp"
+install -D -m 0644 "$3" "$tree/root/usr/lib/hydaelyn/fleet-pubring.gpg"
 for transfer in mkosi.extra/usr/lib/sysupdate*.d/*.transfer; do
     target="$tree/root/${transfer#mkosi.extra/}"
     mkdir -p "$(dirname "$target")"

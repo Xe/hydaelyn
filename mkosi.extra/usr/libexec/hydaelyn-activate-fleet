@@ -7,7 +7,7 @@ umask 022
 mode=${2:-}
 [[ -z $mode || $mode == --offline || $mode == --if-newer ]]
 image=${1##*/}
-pattern='^fleet_([a-z][a-z0-9_-]{0,30})_(v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[1-9][0-9]*)?)\.raw$'
+pattern='^fleet_([a-z][a-z0-9_-]{0,30})_(v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.([1-9][0-9]*|0[0-9][0-5][0-9]))?)\.raw$'
 [[ $image =~ $pattern ]]
 fleet=${BASH_REMATCH[1]}
 version=${BASH_REMATCH[2]}

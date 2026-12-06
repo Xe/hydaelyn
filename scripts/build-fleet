@@ -77,21 +77,24 @@ def build_records(tree, users):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fleet")
-    parser.add_argument("version")
+    parser.add_argument("version", nargs="?")
     parser.add_argument("users", type=pathlib.Path)
     parser.add_argument("signing_key")
     parser.add_argument("output", type=pathlib.Path)
     args = parser.parse_args()
     if not NAME.fullmatch(args.fleet):
         parser.error("Invalid fleet name")
-    run(str(ROOT / "version"), args.version, stdout=subprocess.DEVNULL)
-    date = datetime.date.fromisoformat(args.version[1:11].replace(".", "-"))
+    version_args = [] if args.version is None else [args.version]
+    version = run(
+        str(ROOT / "version"), *version_args, stdout=subprocess.PIPE, text=True
+    ).stdout.strip()
+    date = datetime.date.fromisoformat(version[1:11].replace(".", "-"))
     timestamp = (date - datetime.date(1970, 1, 1)).days * 86400
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(tmp)
         tree = work / "tree"
         build_records(tree, json.loads(args.users.read_text(encoding="utf-8")))
-        bundle = f"fleet_{args.fleet}_{args.version}.raw"
+        bundle = f"fleet_{args.fleet}_{version}.raw"
         run("mkfs.erofs", "-d0", "-zzstd", "--workers=2", "-T", str(timestamp), "--all-root",
             str(work / bundle), str(tree))
         with (work / "SHA256SUMS").open("wb") as manifest:

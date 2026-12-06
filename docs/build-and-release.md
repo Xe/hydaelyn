@@ -22,7 +22,7 @@ Keep the output directory and its backup private.
 Use `release.gpg` and `fleet.gpg` to build a local image.
 
 ```sh
-scripts/build v2026.12.06 https://hydaelyn.xeiaso.net/img/devel \
+scripts/build https://hydaelyn.xeiaso.net/img/devel \
   "$keys/release.gpg" "$keys/fleet.gpg"
 ```
 
@@ -30,15 +30,19 @@ To sign a fleet image with the new key, point GnuPG at the fleet keyring.
 
 ```sh
 export GPG_TTY="$(tty)"
-GNUPGHOME="$keys/fleet-keyring" scripts/build-fleet example v2026.12.06 users.json \
+GNUPGHOME="$keys/fleet-keyring" scripts/build-fleet example users.json \
   "$(cat "$keys/fleet-fingerprint")" enrollment
 ```
 
 ## Build artifacts and publish
 
-The build puts the installation image and update artifacts under
-`dist/v2026.12.06/`. The first release of a UTC day uses `vYYYY.MM.DD`.
-Additional releases on that day use `.1`, `.2`, and later numbers.
+Build commands default to the current UTC minute in `vYYYY.MM.DD.HHMM`
+format, such as `v2026.12.06.1623`. The build puts the installation image
+and update artifacts under `dist/VERSION/`.
+Set `HYDAELYN_VERSION` to use a specific version.
+For separate commands that must use the same version, resolve it once with
+`scripts/version` and export it as `HYDAELYN_VERSION`.
+Existing date-only and sequence-number tags remain valid.
 Set `Snapshot=` in `mkosi.conf` to select a dated Arch Linux Archive repository.
 
 The release workflow uploads to the `img/devel/` prefix in the `xe-hydaelyn` bucket.
@@ -67,5 +71,15 @@ Use the contents of the matching files from the key generator for the three
 `HYDAELYN_*` repository variables and the `HYDAELYN_RELEASE_PRIVATE_KEY` secret.
 
 Push a protected CalVer tag to build and publish the base and K3s images.
+
+```sh
+version=$(scripts/version)
+git tag -s "$version" -m "Hydaelyn $version"
+git push origin "refs/tags/$version"
+```
+
 Run the workflow manually on the default branch to publish K3s alone.
+The manual run resolves the UTC version once for both build and publish.
+Set the workflow version input or the `HYDAELYN_VERSION` repository
+variable to override it. Tag-triggered runs use the tag's version.
 The workflow publishes a signed checksum beside each installation disk.

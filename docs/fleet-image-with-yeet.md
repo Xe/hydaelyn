@@ -39,11 +39,11 @@ Save this recipe as `yeetfile.fleet.js` in the checkout.
 
 ```js
 const fleet = yeet.getenv("FLEET");
-const version = yeet.getenv("FLEET_VERSION");
+const version = yeet.run("./scripts/version").trim();
 const fingerprint = yeet.getenv("FLEET_FINGERPRINT");
 
-if (!fleet || !version || !fingerprint) {
-  throw new Error("Set FLEET, FLEET_VERSION, and FLEET_FINGERPRINT.");
+if (!fleet || !fingerprint) {
+  throw new Error("Set FLEET and FLEET_FINGERPRINT.");
 }
 
 const output = `dist/fleets/${fleet}/${version}`;
@@ -59,16 +59,19 @@ Use `gpg --list-secret-keys --keyid-format long --with-subkey-fingerprint` to fi
 
 ```sh
 export FLEET=example
-export FLEET_VERSION=v2026.12.06
+HYDAELYN_VERSION=$(scripts/version)
+export HYDAELYN_VERSION
 export FLEET_FINGERPRINT=REPLACE_WITH_FULL_SIGNING_FINGERPRINT
 yeet -fname yeetfile.fleet.js
 ```
 
+Set `HYDAELYN_VERSION` before you resolve the version to override the UTC
+default. Keep the same value for both build and publish.
 The output directory contains four files.
 
 | File | Purpose |
 | --- | --- |
-| `fleet_example_v2026.12.06.raw` | Fleet confext |
+| `fleet_example_v2026.12.06.1623.raw` | Fleet confext |
 | `SHA256SUMS` | sysupdate manifest |
 | `SHA256SUMS.gpg` | Detached signature for the manifest |
 | `enroll.img` | FAT disk for offline enrollment |
@@ -83,8 +86,9 @@ Configure AWS CLI credentials with permission to write to `xe-hydaelyn`. If you 
 (
   set -eu
   bucket=${TIGRIS_BUCKET:-xe-hydaelyn}
-  output="dist/fleets/$FLEET/$FLEET_VERSION"
-  image="fleet_${FLEET}_$FLEET_VERSION.raw"
+  version=${HYDAELYN_VERSION:?Use the version from the build}
+  output="dist/fleets/$FLEET/$version"
+  image="fleet_${FLEET}_$version.raw"
   prefix="img/devel/fleets/$FLEET"
   export AWS_REGION=auto AWS_PAGER=""
 
@@ -107,7 +111,9 @@ For offline enrollment, attach `enroll.img` as described in the [local disk inst
 
 ## Update an existing fleet
 
-Keep the fleet name and directory URL. Edit the accounts and choose a higher CalVer, such as `v2026.12.06.1`. Run Yeet and publish the new output.
+Keep the fleet name and directory URL. Edit the accounts and choose a later
+UTC minute, such as `v2026.12.06.1624`. Set `HYDAELYN_VERSION` to that
+version or unset it to generate a fresh one. Run Yeet and publish the new output.
 
 Hydaelyn checks for fleet updates daily. To check immediately, run this command on the VM.
 

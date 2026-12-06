@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: CalVer for the K3s component
-        required: true
+        description: Override the UTC CalVer for the K3s component
+        required: false
         type: string
 
 permissions:
@@ -108,35 +108,43 @@ jobs:
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       RELEASE_PUBLIC_KEY: ${{ vars.HYDAELYN_RELEASE_PUBLIC_KEY }}
       FLEET_PUBLIC_KEY: ${{ vars.HYDAELYN_FLEET_PUBLIC_KEY }}
-      REQUESTED_VERSION: ${{ inputs.version }}
-      REF_TYPE: ${{ github.ref_type }}
+      HYDAELYN_VERSION: ${{ inputs.version || vars.HYDAELYN_VERSION }}
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve the release version
+        id: version
+        run: |
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            version=$(scripts/version)
+          else
+            version=$(scripts/version "$GITHUB_REF_NAME")
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Install build tools
         run: docker build -t hydaelyn-builder - < .github/hydaelyn-builder.Dockerfile
       - name: Build release images
+        env:
+          HYDAELYN_VERSION: ${{ steps.version.outputs.version }}
         run: |
           docker run --rm --privileged -v "$GITHUB_WORKSPACE:/src" -w /src \
-            -e GITHUB_EVENT_NAME -e GITHUB_REF_NAME -e PUBLIC_ORIGIN -e PUBLISH_PREFIX -e RELEASE_PUBLIC_KEY \
-            -e FLEET_PUBLIC_KEY -e REQUESTED_VERSION -e REF_TYPE hydaelyn-builder bash -euo pipefail -c '
-              if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
-                scripts/build-k3s "$REQUESTED_VERSION"
-                exit
-              fi
-              if [[ $GITHUB_EVENT_NAME == push && $REF_TYPE == tag ]]; then
+            -e GITHUB_EVENT_NAME -e PUBLIC_ORIGIN -e PUBLISH_PREFIX -e RELEASE_PUBLIC_KEY \
+            -e FLEET_PUBLIC_KEY -e HYDAELYN_VERSION hydaelyn-builder bash -euo pipefail -c '
+              if [[ $GITHUB_EVENT_NAME == push ]]; then
                 export GNUPGHOME=$(mktemp -d)
                 trap '\''rm -rf "$GNUPGHOME"'\'' EXIT
                 printf "%s" "$RELEASE_PUBLIC_KEY" | base64 -d > "$GNUPGHOME/release.gpg"
                 printf "%s" "$FLEET_PUBLIC_KEY" | base64 -d > "$GNUPGHOME/fleet.gpg"
                 test -s "$GNUPGHOME/release.gpg"
                 test -s "$GNUPGHOME/fleet.gpg"
-                scripts/build "$GITHUB_REF_NAME" "${PUBLIC_ORIGIN%/}/${PUBLISH_PREFIX%/}" \
+                scripts/build "${PUBLIC_ORIGIN%/}/${PUBLISH_PREFIX%/}" \
                   "$GNUPGHOME/release.gpg" "$GNUPGHOME/fleet.gpg"
-                scripts/build-k3s "$GITHUB_REF_NAME"
               fi
+              scripts/build-k3s
             '
       - uses: actions/upload-artifact@v4
         with:
@@ -160,7 +168,7 @@ jobs:
       RELEASE_PUBLIC_KEY: ${{ vars.HYDAELYN_RELEASE_PUBLIC_KEY }}
       RELEASE_PRIVATE_KEY: ${{ secrets.HYDAELYN_RELEASE_PRIVATE_KEY }}
       RELEASE_SIGNING_FINGERPRINT: ${{ vars.HYDAELYN_RELEASE_SIGNING_FINGERPRINT }}
-      VERSION: ${{ inputs.version || github.ref_name }}
+      VERSION: ${{ needs.build-release.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

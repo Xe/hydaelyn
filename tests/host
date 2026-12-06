@@ -13,7 +13,13 @@ for name in ("scripts/version", "scripts/build-fleet", "tests/https-server.py"):
 PY
 [[ $(scripts/version v2026.12.06) = v2026.12.06 ]]
 [[ $(scripts/version v2026.12.06.1) = v2026.12.06.1 ]]
-for invalid in v2026.02.29 v2026.13.01 v2026.12.06.0 v2026.12.06.01 2026.12.06; do
+[[ $(scripts/version v2026.12.06.0000) = v2026.12.06.0000 ]]
+[[ $(HYDAELYN_VERSION=v2026.12.06.0023 scripts/version) = v2026.12.06.0023 ]]
+[[ $(HYDAELYN_VERSION=v2026.12.06.0023 scripts/version v2026.12.06.1623) = v2026.12.06.1623 ]]
+utc_before=$(date -u +v%Y.%m.%d.%H%M)
+generated=$(env -u HYDAELYN_VERSION scripts/version)
+[[ $generated == "$utc_before" || $generated == "$(date -u +v%Y.%m.%d.%H%M)" ]]
+for invalid in v2026.02.29 v2026.13.01 v2026.12.06.0 v2026.12.06.01 v2026.12.06.0060 2026.12.06; do
     if scripts/version "$invalid" >/dev/null 2>&1; then
         echo "Accepted invalid tag $invalid" >&2
         exit 1
@@ -22,12 +28,15 @@ done
 systemd-analyze compare-versions v2026.12.06 lt v2026.12.06.1
 systemd-analyze compare-versions v2026.12.06.9 lt v2026.12.06.10
 systemd-analyze compare-versions v2026.12.06.10 lt v2026.12.07
+systemd-analyze compare-versions v2026.12.06 lt v2026.12.06.0000
+systemd-analyze compare-versions v2026.12.06.0059 lt v2026.12.06.0100
+systemd-analyze compare-versions v2026.12.06.2359 lt v2026.12.07.0000
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 touch "$work/initrd"
-mkosi --image-version=v2026.12.06 --initrd="$work/initrd" summary > "$work/summary"
-grep -F 'hydaelyn_v2026.12.06.raw' "$work/summary"
+mkosi --image-version=v2026.12.06.0023 --initrd="$work/initrd" summary > "$work/summary"
+grep -F 'hydaelyn_v2026.12.06.0023.raw' "$work/summary"
 grep -F 'Unified Kernel Images: unsigned' "$work/summary"
 printf 'server: https://192.0.2.1:6443\n' > "$work/agent.yaml"
 scripts/build-k3s-role agent "$work/agent.yaml" "$work/k3s-role.raw"

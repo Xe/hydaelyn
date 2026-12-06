@@ -30,7 +30,7 @@ Review the keys before you sign the fleet image.
 Build the signed fleet bundle and enrollment disk.
 
 ```sh
-scripts/build-fleet example v2026.12.06 users.json "$FLEET_FINGERPRINT" enrollment
+scripts/build-fleet example users.json "$FLEET_FINGERPRINT" enrollment
 ```
 
 Use the fleet signing key whose public key is in the base image.

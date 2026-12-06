@@ -14,8 +14,8 @@ if [[ -e $common ]]; then
 fi
 work=$(mktemp -d "$PWD/mkosi.work/fixture-build.XXXXXXXX")
 smoke=v2000.01.01
-candidate=$smoke.1
-failed=v2000.01.02
+candidate=$smoke.0023
+failed=v2000.01.02.0000
 port=${HYDAELYN_TEST_HTTPS_PORT:-18443}
 origin=https://10.0.2.2:$port
 export GNUPGHOME=$work/gnupg
@@ -131,8 +131,8 @@ PYTHON
     scripts/build-fleet test "$revision" "$work/users.json" "$fleet_signer" "$directory"
     rm "$common/$identity.pub"
 }
-make_bundle v2026.01.01 admin "$common/fleet/initial"
-make_bundle v2026.01.01.1 rotated "$common/fleet/rotated"
+make_bundle v2026.01.01.0000 admin "$common/fleet/initial"
+make_bundle v2026.01.01.0023 rotated "$common/fleet/rotated"
 rm "$common/fleet/rotated/enroll.img"
 scripts/sign "$signer" "$common/fleet/rotated/SHA256SUMS" "$common/fleet/release-signature.gpg"
 

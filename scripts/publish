@@ -2,16 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if (( $# < 4 || $# > 5 )); then
-    echo "Usage: scripts/publish VERSION Tigris-BUCKET CHANNEL-PREFIX SIGNING-KEY [HTTPS-PUBLIC-ORIGIN]" >&2
-    exit 2
-fi
-version=$(scripts/version "$1")
-bucket=$2
-prefix=${3%/}
-signer=$4
+case $# in
+    3) version=$(scripts/version) ;;
+    4|5) version=$(scripts/version "$1"); shift ;;
+    *)
+        echo "Usage: scripts/publish [VERSION] Tigris-BUCKET CHANNEL-PREFIX SIGNING-KEY" >&2
+        echo "Supply VERSION to also specify an HTTPS-PUBLIC-ORIGIN as a fifth argument." >&2
+        exit 2
+        ;;
+esac
+bucket=$1
+prefix=${2%/}
+signer=$3
 [[ $bucket =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ && $prefix =~ ^[a-zA-Z0-9/_-]+$ ]]
-origin=${5-"https://$bucket.t3.tigrisfiles.io"}
+origin=${4-"https://$bucket.t3.tigrisfiles.io"}
 origin=${origin%/}
 if [[ ! $origin =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
     echo "Use an HTTPS public origin without a path, query, or credentials." >&2

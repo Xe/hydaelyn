@@ -231,7 +231,7 @@ if "$check_enrollment"; then
         echo "VM accepted a fleet manifest signed with the OS release key." >&2
         exit 1
     fi
-    [[ $(ssh_node 1 "$admin" readlink /var/lib/confexts/fleet.raw) == */fleet_test_v2026.01.01.raw ]]
+    [[ $(ssh_node 1 "$admin" readlink /var/lib/confexts/fleet.raw) == */fleet_test_v2026.01.01.0000.raw ]]
 fi
 publish_fleet "$common/fleet/rotated"
 ssh_node 1 "$admin" 'sudo systemctl start hydaelyn-fleet-update.service'

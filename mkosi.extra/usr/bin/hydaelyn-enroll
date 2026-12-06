@@ -13,7 +13,7 @@ trap 'rm -rf "$stage"' EXIT
 cp -- "$source_dir/SHA256SUMS" "$source_dir/SHA256SUMS.gpg" "$stage/"
 gpgv --keyring /usr/lib/hydaelyn/fleet-pubring.gpg "$stage/SHA256SUMS.gpg" "$stage/SHA256SUMS"
 mapfile -t lines < "$stage/SHA256SUMS"
-pattern='^([a-f0-9]{64}) \*(fleet_[a-z][a-z0-9_-]{0,30}_v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[1-9][0-9]*)?\.raw)$'
+pattern='^([a-f0-9]{64}) \*(fleet_[a-z][a-z0-9_-]{0,30}_v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.([1-9][0-9]*|0[0-9][0-5][0-9]))?\.raw)$'
 [[ ${#lines[@]} = 1 && ${lines[0]} =~ $pattern ]]
 image=${BASH_REMATCH[2]}
 cp -- "$source_dir/$image" "$stage/$image"
