@@ -1,0 +1,116 @@
+# Build a Hydaelyn fleet image with Yeet
+
+A fleet image is a configuration extension that supplies user accounts and SSH public keys. Yeet runs Hydaelyn's fleet builder and checks its output. The builder produces a zstd EROFS image, a signed sysupdate manifest, and a FAT enrollment disk. [Yeet API](https://tangled.org/techaro.lol/yeet/blob/main/doc/api.md)
+
+## Prepare the build
+
+1. Open a shell in the Hydaelyn checkout.
+2. Install Yeet if it is absent. Use Go 1.26.1 or later to install the version below.
+3. Install Python 3, Bash, GNU coreutils, GnuPG, OpenSSH tools, erofs-utils, dosfstools, and mtools.
+4. Use the OpenPGP ECDSA P-384 signing key whose public key your Hydaelyn image trusts for fleets.
+
+```sh
+GOBIN="$(go env GOPATH)/bin" go install github.com/TecharoHQ/yeet/cmd/yeet@v0.13.0
+export PATH="$(go env GOPATH)/bin:$PATH"
+```
+
+If you need a new fleet key, follow the key setup in the [build and release guide](build-and-release.md). Your VMs need a base image that includes its public key.
+
+## Set the fleet accounts
+
+Save this example as `fleet-users.json`. Replace the placeholder with a complete line from the operator's SSH public key file.
+
+```json
+[
+  {
+    "name": "operator",
+    "uid": 21000,
+    "admin": true,
+    "keys": ["ssh-ed25519 REPLACE_WITH_PUBLIC_KEY"]
+  }
+]
+```
+
+Give each user a unique UID between 20000 and 59998. Keep existing UIDs stable across releases. Include at least one admin.
+
+## Run Yeet
+
+Save this recipe as `yeetfile.fleet.js` in the checkout.
+
+```js
+const fleet = yeet.getenv("FLEET");
+const version = yeet.getenv("FLEET_VERSION");
+const fingerprint = yeet.getenv("FLEET_FINGERPRINT");
+
+if (!fleet || !version || !fingerprint) {
+  throw new Error("Set FLEET, FLEET_VERSION, and FLEET_FINGERPRINT.");
+}
+
+const output = `dist/fleets/${fleet}/${version}`;
+const image = `fleet_${fleet}_${version}.raw`;
+
+$`./scripts/build-fleet ${fleet} ${version} fleet-users.json ${fingerprint} ${output}`;
+$`fsck.erofs ${output}/${image}`;
+$`cd ${output} && sha256sum --check --strict SHA256SUMS`;
+log.println(`Fleet artifacts: ${output}`);
+```
+
+Use `gpg --list-secret-keys --keyid-format long --with-subkey-fingerprint` to find the full signing fingerprint. Replace the placeholder below.
+
+```sh
+export FLEET=example
+export FLEET_VERSION=v2026.12.06
+export FLEET_FINGERPRINT=REPLACE_WITH_FULL_SIGNING_FINGERPRINT
+yeet -fname yeetfile.fleet.js
+```
+
+The output directory contains four files.
+
+| File | Purpose |
+| --- | --- |
+| `fleet_example_v2026.12.06.raw` | Fleet confext |
+| `SHA256SUMS` | sysupdate manifest |
+| `SHA256SUMS.gpg` | Detached signature for the manifest |
+| `enroll.img` | FAT disk for offline enrollment |
+
+## Publish the fleet
+
+For cloud-init enrollment, publish the first three files to an HTTPS directory that the VM can read. Use a directory that ends in the fleet name. The example uses a public Tigris bucket and the AWS CLI. [Tigris S3 setup](https://www.tigrisdata.com/features/)
+
+Set `TIGRIS_BUCKET` to your bucket name. Configure AWS CLI credentials with permission to write to that bucket. Run this block from the same shell as the build.
+
+```sh
+(
+  set -eu
+  : "${TIGRIS_BUCKET:?Set TIGRIS_BUCKET to your bucket name}"
+  output="dist/fleets/$FLEET/$FLEET_VERSION"
+  image="fleet_${FLEET}_$FLEET_VERSION.raw"
+  prefix="fleets/$FLEET"
+  export AWS_REGION=auto AWS_PAGER=""
+
+  aws --endpoint-url https://t3.storage.dev s3api put-object \
+    --bucket "$TIGRIS_BUCKET" --key "$prefix/$image" \
+    --body "$output/$image" --if-none-match '*' \
+    --cache-control 'public,max-age=31536000,immutable'
+
+  for file in SHA256SUMS.gpg SHA256SUMS; do
+    aws --endpoint-url https://t3.storage.dev s3api put-object \
+      --bucket "$TIGRIS_BUCKET" --key "$prefix/$file" \
+      --body "$output/$file" --cache-control 'no-cache,max-age=0,must-revalidate'
+  done
+)
+```
+
+Use `https://BUCKET.t3.tigrisfiles.io/fleets/example` in the VM's cloud-init user-data. Follow the [NoCloud example](fleet-enrollment.md#enroll-with-cloud-init) to write the URL to the VM.
+
+For offline enrollment, attach `enroll.img` as described in the [local disk instructions](fleet-enrollment.md#enroll-with-a-local-disk).
+
+## Update an existing fleet
+
+Keep the fleet name and directory URL. Edit the accounts and choose a higher CalVer, such as `v2026.12.06.1`. Run Yeet and publish the new output.
+
+Hydaelyn checks for fleet updates daily. To check immediately, run this command on the VM.
+
+```sh
+sudo systemctl start hydaelyn-fleet-update.service
+```
