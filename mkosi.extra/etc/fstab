@@ -1,1 +1,1 @@
-LABEL=hydaelyn-state /var ext4 defaults 0 2
+LABEL=hydaelyn-state /var ext4 defaults,x-systemd.wants=hydaelyn-grow-state.service,x-systemd.growfs 0 2

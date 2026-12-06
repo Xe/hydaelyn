@@ -1,0 +1,13 @@
+[Unit]
+Description=Grow the Hydaelyn state partition
+DefaultDependencies=no
+ConditionVirtualization=!container
+Requires=dev-disk-by\x2dlabel-hydaelyn\x2dstate.device
+After=dev-disk-by\x2dlabel-hydaelyn\x2dstate.device
+Before=var.mount systemd-fsck@dev-disk-by\x2dlabel-hydaelyn\x2dstate.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+Environment=TMPDIR=/run
+ExecStart=/usr/libexec/hydaelyn-grow-state

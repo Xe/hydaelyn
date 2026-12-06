@@ -32,6 +32,14 @@ qm set "$vmid" --boot 'order=virtio0'
 Hydaelyn uses an unsigned unified kernel image. Leave Secure Boot disabled.
 The EFI disk stores the VM's firmware settings. [Proxmox `qm` reference](https://github.com/proxmox/pve-docs/blob/master/generated/qm.1-synopsis.adoc)
 
+To give `/var` more space, shut down the VM and enlarge its boot disk.
+Images with boot-time state growth extend the state partition and its ext4
+filesystem on the next boot.
+
+```sh
+qm resize "$vmid" virtio0 +20G
+```
+
 ## Attach the NoCloud seed
 
 Save the fleet URL in a custom user-data snippet. Keep the `instance-id`

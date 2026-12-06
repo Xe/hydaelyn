@@ -188,7 +188,14 @@ cat /etc/machine-id
 GUEST
 first=$(ssh_node 1 "$admin" cat /etc/machine-id)
 if "$check_enrollment" || "$check_k3s"; then
-    if ! "$check_k3s"; then stop_guest 1 "$admin"; fi
+    if ! "$check_k3s"; then
+        ssh_node 1 "$admin" 'printf "before disk growth\n" | sudo tee /var/lib/hydaelyn/grow-smoke >/dev/null'
+        ssh_node 1 "$admin" 'lsblk -nrb -o START,SIZE,PARTLABEL' |
+            awk 'NF == 3 && $3 != "hydaelyn-state"' > "$work/partitions-before"
+        test -s "$work/partitions-before"
+        stop_guest 1 "$admin"
+        qemu-img resize -f qcow2 "$work/disk.1" +2G
+    fi
     boot 2
     wait_for_ssh 2 "$admin"
     second=$(ssh_node 2 "$admin" cat /etc/machine-id)
@@ -200,6 +207,18 @@ if "$check_enrollment" || "$check_k3s"; then
         stop_guest 2 "$admin"
         boot 1
         wait_for_ssh 1 "$admin"
+        ssh_node 1 "$admin" 'lsblk -nrb -o START,SIZE,PARTLABEL' |
+            awk 'NF == 3 && $3 != "hydaelyn-state"' > "$work/partitions-after"
+        cmp "$work/partitions-before" "$work/partitions-after"
+        ssh_node 1 "$admin" 'sudo bash -s' <<'GUEST'
+set -euo pipefail
+[[ $(cat /var/lib/hydaelyn/grow-smoke) == 'before disk growth' ]]
+partition=$(findmnt -no SOURCE /var)
+(( $(blockdev --getsize64 "$partition") >= 18 * 1024**3 - 1024 * 1024 ))
+bytes=$(df -B1 --output=size /var | tail -n1)
+(( bytes >= 17 * 1024**3 ))
+printf 'State filesystem grew to %d bytes.\n' "$bytes"
+GUEST
     fi
 fi
 

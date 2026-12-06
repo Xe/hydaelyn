@@ -1,0 +1,20 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+partition=$(readlink -e /dev/disk/by-label/hydaelyn-state)
+info=$(lsblk --nodeps --noheadings --output PKNAME,PARTN,PARTLABEL,PARTTYPE "$partition")
+read -r disk number label type <<< "$info"
+if [[ -z $disk || ! $number =~ ^[1-9][0-9]*$ ||
+      $label != hydaelyn-state || ${type,,} != 0fc63daf-8483-4772-8e79-3d69d8477de4 ||
+      ! -b /dev/$disk ]]; then
+    echo "Cannot identify the Hydaelyn state partition at $partition." >&2
+    exit 1
+fi
+
+if growpart --update on "/dev/$disk" "$number"; then
+    exit 0
+else
+    result=$?
+fi
+# growpart returns 1 when the partition is already as large as it can be.
+if (( result != 1 )); then exit "$result"; fi
