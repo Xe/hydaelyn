@@ -14,7 +14,7 @@ GOBIN="$(go env GOPATH)/bin" go install github.com/TecharoHQ/yeet/cmd/yeet@v0.13
 export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
-If you need a new fleet key, follow the key setup in the [build and release guide](build-and-release.md). Your VMs need a base image that includes its public key.
+If you need a new fleet key, follow the [production key setup](build-and-release.md#generate-production-keys). Your VMs need a base image that includes its public key.
 
 ## Set the fleet accounts
 
@@ -77,31 +77,31 @@ The output directory contains four files.
 
 For cloud-init enrollment, publish the first three files to an HTTPS directory that the VM can read. Use a directory that ends in the fleet name. The example uses a public Tigris bucket and the AWS CLI. [Tigris S3 setup](https://www.tigrisdata.com/features/)
 
-Set `TIGRIS_BUCKET` to your bucket name. Configure AWS CLI credentials with permission to write to that bucket. Run this block from the same shell as the build.
+Configure AWS CLI credentials with permission to write to `xe-hydaelyn`. If you use a different bucket, set `TIGRIS_BUCKET` to its name. Run this block from the same shell as the build.
 
 ```sh
 (
   set -eu
-  : "${TIGRIS_BUCKET:?Set TIGRIS_BUCKET to your bucket name}"
+  bucket=${TIGRIS_BUCKET:-xe-hydaelyn}
   output="dist/fleets/$FLEET/$FLEET_VERSION"
   image="fleet_${FLEET}_$FLEET_VERSION.raw"
-  prefix="fleets/$FLEET"
+  prefix="img/devel/fleets/$FLEET"
   export AWS_REGION=auto AWS_PAGER=""
 
   aws --endpoint-url https://t3.storage.dev s3api put-object \
-    --bucket "$TIGRIS_BUCKET" --key "$prefix/$image" \
+    --bucket "$bucket" --key "$prefix/$image" \
     --body "$output/$image" --if-none-match '*' \
     --cache-control 'public,max-age=31536000,immutable'
 
   for file in SHA256SUMS.gpg SHA256SUMS; do
     aws --endpoint-url https://t3.storage.dev s3api put-object \
-      --bucket "$TIGRIS_BUCKET" --key "$prefix/$file" \
+      --bucket "$bucket" --key "$prefix/$file" \
       --body "$output/$file" --cache-control 'no-cache,max-age=0,must-revalidate'
   done
 )
 ```
 
-Use `https://BUCKET.t3.tigrisfiles.io/fleets/example` in the VM's cloud-init user-data. Follow the [NoCloud example](fleet-enrollment.md#enroll-with-cloud-init) to write the URL to the VM.
+Use `https://hydaelyn.xeiaso.net/img/devel/fleets/example` in the VM's cloud-init user-data. Follow the [NoCloud example](fleet-enrollment.md#enroll-with-cloud-init) to write the URL to the VM.
 
 For offline enrollment, attach `enroll.img` as described in the [local disk instructions](fleet-enrollment.md#enroll-with-a-local-disk).
 

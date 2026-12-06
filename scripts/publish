@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if (( $# != 4 )); then
-    echo "Usage: scripts/publish VERSION Tigris-BUCKET CHANNEL-PREFIX SIGNING-KEY" >&2
+if (( $# < 4 || $# > 5 )); then
+    echo "Usage: scripts/publish VERSION Tigris-BUCKET CHANNEL-PREFIX SIGNING-KEY [HTTPS-PUBLIC-ORIGIN]" >&2
     exit 2
 fi
 version=$(scripts/version "$1")
@@ -11,9 +11,15 @@ bucket=$2
 prefix=${3%/}
 signer=$4
 [[ $bucket =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ && $prefix =~ ^[a-zA-Z0-9/_-]+$ ]]
+origin=${5-"https://$bucket.t3.tigrisfiles.io"}
+origin=${origin%/}
+if [[ ! $origin =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+    echo "Use an HTTPS public origin without a path, query, or credentials." >&2
+    exit 2
+fi
 export AWS_REGION=auto AWS_PAGER=
 endpoint=https://t3.storage.dev
-public="https://$bucket.t3.tigrisfiles.io/$prefix"
+public="$origin/$prefix"
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 shopt -s nullglob

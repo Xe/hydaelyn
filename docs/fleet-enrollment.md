@@ -15,11 +15,26 @@ Keep each UID stable across fleet releases.
 ]
 ```
 
+To use SSH public keys from GitHub, run `scripts/fleet-users-from-github`.
+Replace the example logins with your users' GitHub logins.
+
+```sh
+scripts/fleet-users-from-github --admin operator=21000 --user developer=21001 > users.json
+```
+
+The script uses the lowercase GitHub login as the Linux account name.
+It reads each user's keys from `https://github.com/LOGIN.keys`.
+Use the same UID and role assignments each time you generate the file.
+Review the keys before you sign the fleet image.
+
 Build the signed fleet bundle and enrollment disk.
 
 ```sh
 scripts/build-fleet example v2026.12.06 users.json "$FLEET_FINGERPRINT" enrollment
 ```
+
+Use the fleet signing key whose public key is in the base image.
+If you use a separate fleet keyring, follow the [fleet signing example](build-and-release.md#generate-production-keys).
 
 To run this build from a Yeetfile, see [Build a fleet image with Yeet](fleet-image-with-yeet.md).
 
@@ -40,7 +55,7 @@ write_files:
     owner: root:root
     permissions: '0600'
     content: |
-      https://BUCKET.t3.tigrisfiles.io/fleets/example
+      https://hydaelyn.xeiaso.net/img/devel/fleets/example
 ```
 
 Hydaelyn uses cloud-init for `write_files` and systemd-networkd for networking.

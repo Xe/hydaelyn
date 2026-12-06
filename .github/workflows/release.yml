@@ -16,12 +16,16 @@ on:
 permissions:
   contents: read
 
+env:
+  TIGRIS_BUCKET: ${{ vars.TIGRIS_BUCKET || 'xe-hydaelyn' }}
+  PUBLIC_ORIGIN: ${{ vars.HYDAELYN_PUBLIC_ORIGIN || 'https://hydaelyn.xeiaso.net' }}
+  PUBLISH_PREFIX: ${{ vars.HYDAELYN_PUBLISH_PREFIX || 'img/devel' }}
+
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      TIGRIS_BUCKET: ${{ vars.TIGRIS_BUCKET }}
       RELEASE_PUBLIC_KEY: ${{ vars.HYDAELYN_RELEASE_PUBLIC_KEY }}
       FLEET_PUBLIC_KEY: ${{ vars.HYDAELYN_FLEET_PUBLIC_KEY }}
       REQUESTED_VERSION: ${{ inputs.version }}
@@ -37,7 +41,7 @@ jobs:
       - name: Build and test
         run: |
           docker run --rm --privileged -v "$GITHUB_WORKSPACE:/src" -w /src \
-            -e GITHUB_EVENT_NAME -e GITHUB_REF_NAME -e TIGRIS_BUCKET -e RELEASE_PUBLIC_KEY \
+            -e GITHUB_EVENT_NAME -e GITHUB_REF_NAME -e PUBLIC_ORIGIN -e PUBLISH_PREFIX -e RELEASE_PUBLIC_KEY \
             -e FLEET_PUBLIC_KEY -e REQUESTED_VERSION -e REF_TYPE hydaelyn-builder bash -euo pipefail -c '
               tests/host
               HYDAELYN_TEST_K3S=1 tests/release-smoke
@@ -52,7 +56,7 @@ jobs:
                 printf "%s" "$FLEET_PUBLIC_KEY" | base64 -d > "$GNUPGHOME/fleet.gpg"
                 test -s "$GNUPGHOME/release.gpg"
                 test -s "$GNUPGHOME/fleet.gpg"
-                scripts/build "$GITHUB_REF_NAME" "https://$TIGRIS_BUCKET.t3.tigrisfiles.io/stable/x86-64" \
+                scripts/build "$GITHUB_REF_NAME" "${PUBLIC_ORIGIN%/}/${PUBLISH_PREFIX%/}" \
                   "$GNUPGHOME/release.gpg" "$GNUPGHOME/fleet.gpg"
                 scripts/build-k3s "$GITHUB_REF_NAME"
               fi
@@ -72,7 +76,7 @@ jobs:
     timeout-minutes: 30
     environment: release
     concurrency:
-      group: hydaelyn-stable-x86-64
+      group: hydaelyn-release-publish
       cancel-in-progress: false
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.TIGRIS_ACCESS_KEY_ID }}
@@ -80,7 +84,6 @@ jobs:
       RELEASE_PUBLIC_KEY: ${{ vars.HYDAELYN_RELEASE_PUBLIC_KEY }}
       RELEASE_PRIVATE_KEY: ${{ secrets.HYDAELYN_RELEASE_PRIVATE_KEY }}
       RELEASE_SIGNING_FINGERPRINT: ${{ vars.HYDAELYN_RELEASE_SIGNING_FINGERPRINT }}
-      TIGRIS_BUCKET: ${{ vars.TIGRIS_BUCKET }}
       VERSION: ${{ inputs.version || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
@@ -100,4 +103,5 @@ jobs:
               END { exit !found }
             '
           printf '%s' "$RELEASE_PRIVATE_KEY" | base64 -d | gpg --batch --import
-          scripts/publish "$VERSION" "$TIGRIS_BUCKET" stable/x86-64 "$RELEASE_SIGNING_FINGERPRINT"
+          scripts/publish "$VERSION" "$TIGRIS_BUCKET" "$PUBLISH_PREFIX" \
+            "$RELEASE_SIGNING_FINGERPRINT" "$PUBLIC_ORIGIN"
