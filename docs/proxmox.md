@@ -6,7 +6,8 @@ feed URL. The VM fetches the signed fleet configuration on first boot.
 ## Create the VM
 
 Run these commands as root on the Proxmox node. Choose an unused VM ID.
-This example uses `local-lvm` for disks and a DHCP-enabled `vmbr0`.
+This example uses `local-lvm` for disks and `vmbr0` for networking.
+Connect the VM to a bridge and VLAN with an IPv4 DHCP server.
 Enable **Snippets** on the `local` storage.
 
 ```bash
@@ -14,7 +15,7 @@ vmid=120
 storage=local-lvm
 bridge=vmbr0
 uuid=$(cat /proc/sys/kernel/random/uuid)
-version=v2026.12.06
+version=v2026.12.06.1
 image=/var/tmp/hydaelyn_$version.qcow2
 
 curl -fL "https://hydaelyn.xeiaso.net/img/devel/install/hydaelyn_$version.qcow2" -o "$image"
@@ -88,3 +89,22 @@ to check the guest hostname.
 
 If the VM does not accept SSH, open its serial console with
 `qm terminal "$vmid"`. [Proxmox cloud-init documentation](https://github.com/proxmox/pve-docs/blob/master/qm-cloud-init.adoc)
+
+## Diagnose a missing IPv4 lease
+
+Hydaelyn uses systemd-networkd for DHCP. The Proxmox cloud-init
+`ipconfig0` setting does not configure guest networking on this image.
+
+On the Proxmox node, capture DHCP traffic on the VM's first NIC during boot.
+Replace `120` with your VM ID.
+
+```sh
+timeout 45 tcpdump -eni tap120i0 -vv 'udp port 67 or udp port 68'
+```
+
+- If you see Discover without Offer, check the bridge, VLAN, firewall, and DHCP server.
+- If you see an Offer or NAK, compare the server log for the VM's MAC address.
+- If you see no Discover, look for the NIC and networkd messages on the VM console.
+
+An IPv6 address in the cloud-init network table can appear before the guest
+has a usable route to the fleet feed. [Proxmox bridge and VLAN setup](https://github.com/proxmox/pve-docs/blob/master/pve-network.adoc)
