@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set +ax
+set -euo pipefail
+umask 077
+
+if [[ ${1:-} == --help && $# == 1 ]]; then
+    echo 'Usage: scripts/generate-release-keys NEW_OUTPUT_DIRECTORY'
+    exit 0
+fi
+if (( $# != 1 )) || [[ -z $1 ]]; then
+    echo 'Usage: scripts/generate-release-keys NEW_OUTPUT_DIRECTORY' >&2
+    exit 2
+fi
+if [[ -e $1 || -L $1 ]]; then
+    echo 'Choose an output directory that does not exist.' >&2
+    exit 2
+fi
+if [[ ! -t 0 ]]; then
+    echo 'Run this script in a terminal to enter the fleet passphrase.' >&2
+    exit 2
+fi
+
+unset fleet_passphrase repeated
+IFS= read -rs -p 'Fleet key passphrase: ' fleet_passphrase
+printf '\n' >&2
+IFS= read -rs -p 'Repeat fleet key passphrase: ' repeated
+printf '\n' >&2
+if [[ -z $fleet_passphrase || $fleet_passphrase != "$repeated" ]]; then
+    echo 'Enter the same nonempty fleet passphrase twice.' >&2
+    exit 2
+fi
+unset repeated
+
+mkdir -m 0700 -- "$1"
+output=$(realpath -- "$1")
+release_home=$output/release-keyring
+fleet_home=$output/fleet-keyring
+mkdir -m 0700 -- "$release_home" "$fleet_home"
+trap 'gpgconf --homedir "$release_home" --kill gpg-agent 2>/dev/null || true
+      gpgconf --homedir "$fleet_home" --kill gpg-agent 2>/dev/null || true' EXIT
+
+release_gpg=(gpg --no-options --batch --homedir "$release_home")
+fleet_gpg=(gpg --no-options --batch --homedir "$fleet_home")
+"${release_gpg[@]}" --pinentry-mode loopback --passphrase '' \
+    --quick-generate-key 'Hydaelyn OS Releases' nistp384 sign 2y
+printf '%s\n' "$fleet_passphrase" |
+    "${fleet_gpg[@]}" --pinentry-mode loopback --passphrase-fd 0 \
+        --quick-generate-key 'Hydaelyn Fleet Access' nistp384 sign 2y
+unset fleet_passphrase
+
+release_fingerprint=$("${release_gpg[@]}" --with-colons --list-keys | awk -F: '$1 == "fpr" {print $10}')
+fleet_fingerprint=$("${fleet_gpg[@]}" --with-colons --list-keys | awk -F: '$1 == "fpr" {print $10}')
+[[ $release_fingerprint =~ ^[A-F0-9]{40}$ && $fleet_fingerprint =~ ^[A-F0-9]{40}$ ]]
+
+"${release_gpg[@]}" --export "$release_fingerprint" > "$output/release.gpg"
+"${fleet_gpg[@]}" --export "$fleet_fingerprint" > "$output/fleet.gpg"
+base64 -w0 < "$output/release.gpg" > "$output/HYDAELYN_RELEASE_PUBLIC_KEY"
+base64 -w0 < "$output/fleet.gpg" > "$output/HYDAELYN_FLEET_PUBLIC_KEY"
+printf '%s' "$release_fingerprint" > "$output/HYDAELYN_RELEASE_SIGNING_FINGERPRINT"
+printf '%s\n' "$fleet_fingerprint" > "$output/fleet-fingerprint"
+"${release_gpg[@]}" --pinentry-mode loopback --passphrase '' \
+    --export-secret-keys "$release_fingerprint" |
+    base64 -w0 > "$output/HYDAELYN_RELEASE_PRIVATE_KEY"
+[[ -s $output/HYDAELYN_RELEASE_PRIVATE_KEY ]]
+
+printf 'Wrote keys and GitHub Actions input files to %s\n' "$output"
+printf 'Release signing fingerprint: %s\n' "$release_fingerprint"
+printf 'Fleet signing fingerprint: %s\n' "$fleet_fingerprint"
