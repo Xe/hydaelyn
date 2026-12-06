@@ -1,0 +1,14 @@
+[Unit]
+Description=Enroll Hydaelyn from a fleet update server
+After=cloud-init-network.service systemd-confext.service
+Before=hydaelyn-sshd.service
+RequiresMountsFor=/var/lib/hydaelyn
+ConditionPathExists=/var/lib/hydaelyn/fleet-seed-url
+ConditionPathExists=!/var/lib/confexts/fleet.raw
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl start hydaelyn-fleet-update.service
+
+[Install]
+WantedBy=multi-user.target

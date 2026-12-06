@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for signed Hydaelyn fleet updates
+
+[Timer]
+OnBootSec=5min
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,62 @@
+#!/usr/bin/bash
+set -euo pipefail
+umask 022
+
+# The caller verifies the image against the fleet key before invoking this helper.
+[[ $EUID = 0 ]]
+mode=${2:-}
+[[ -z $mode || $mode == --offline || $mode == --if-newer ]]
+image=${1##*/}
+pattern='^fleet_([a-z][a-z0-9_-]{0,30})_(v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[1-9][0-9]*)?)\.raw$'
+[[ $image =~ $pattern ]]
+fleet=${BASH_REMATCH[1]}
+version=${BASH_REMATCH[2]}
+
+discovery=/var/lib/confexts
+store=/var/lib/hydaelyn/fleet
+active=$discovery/fleet.raw
+install -d -m 0755 "$discovery" "$store"
+exec 9>"$store/lock"
+flock 9
+
+previous=''
+if [[ -L $active ]]; then
+    previous=$(readlink "$active")
+    old_image=${previous##*/}
+    [[ $old_image == "fleet_${fleet}_"*.raw ]] || {
+        echo "The signed bundle belongs to a different fleet." >&2
+        exit 1
+    }
+    old_version=${old_image#"fleet_${fleet}_"}
+    old_version=${old_version%.raw}
+    if ! systemd-analyze compare-versions "$version" gt "$old_version"; then
+        if [[ $mode == --if-newer ]]; then exit 0; fi
+        echo "The fleet bundle version must increase." >&2
+        exit 1
+    fi
+fi
+
+stage=$(mktemp -d "$store/.stage.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+cp --reflink=auto -- "$1" "$stage/$image"
+chmod 0644 "$stage/$image"
+mv -T "$stage/$image" "$store/$image"
+sync -f "$store"
+select_image() {
+    local link
+    link=$(mktemp -d "$discovery/.fleet.XXXXXXXX")
+    ln -s "$1" "$link/fleet.raw"
+    mv -Tf "$link/fleet.raw" "$active"
+    rmdir "$link"
+    sync -f "$discovery"
+}
+
+select_image "$store/$image"
+if [[ $mode != --offline ]]; then
+    if ! systemctl reload-or-restart systemd-confext.service ||
+       ! systemd-tmpfiles --create /etc/tmpfiles.d/hydaelyn-fleet.conf; then
+        if [[ -n $previous ]]; then select_image "$previous"; else rm -f "$active"; fi
+        systemd-confext refresh
+        exit 1
+    fi
+fi

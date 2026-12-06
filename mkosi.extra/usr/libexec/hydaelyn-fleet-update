@@ -1,0 +1,55 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+state=/var/lib/hydaelyn
+active=/var/lib/confexts/fleet.raw
+mapfile -t lines < "$state/fleet-seed-url"
+url=${lines[0]:-}
+url=${url%/}
+pattern='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)*/([a-z][a-z0-9_-]{0,30})$'
+if [[ ${#lines[@]} != 1 || ! $url =~ $pattern ]]; then
+    echo "Use a single HTTPS fleet URL ending in the fleet name." >&2
+    exit 2
+fi
+fleet=${BASH_REMATCH[3]}
+if [[ -L $active ]]; then
+    previous=$(readlink "$active")
+    if [[ ${previous##*/} != "fleet_${fleet}_"*.raw ]]; then
+        echo "The update server belongs to a different fleet." >&2
+        exit 1
+    fi
+fi
+
+staged=$state/fleet-staged/$fleet
+mkdir -p "$staged"
+cat > "$RUNTIME_DIRECTORY/10-fleet.transfer" <<TRANSFER
+[Transfer]
+Verify=yes
+
+[Source]
+Type=url-file
+Path=$url
+MatchPattern=fleet_${fleet}_@v.raw
+
+[Target]
+Type=regular-file
+Path=$staged
+MatchPattern=fleet_${fleet}_@v.raw
+CurrentSymlink=$staged/current
+InstancesMax=2
+Mode=0644
+TRANSFER
+
+export SYSTEMD_OPENPGP_KEYRING=/usr/lib/hydaelyn/fleet-pubring.gpg
+[[ -s $SYSTEMD_OPENPGP_KEYRING ]]
+sysupdate=(/usr/lib/systemd/systemd-sysupdate "--definitions=$RUNTIME_DIRECTORY")
+"${sysupdate[@]}" vacuum
+"${sysupdate[@]}" update
+if [[ -L $staged/current ]]; then
+    image=$(readlink -e "$staged/current")
+    [[ ${image%/*} == "$staged" ]]
+    /usr/libexec/hydaelyn-activate-fleet "$image" --if-newer
+elif [[ ! -L $active ]]; then
+    echo "The update server has no published image for fleet $fleet." >&2
+    exit 1
+fi
