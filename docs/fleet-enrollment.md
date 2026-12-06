@@ -50,6 +50,7 @@ On Proxmox, use a custom cloud-init user-data snippet with this content.
 
 ```yaml
 #cloud-config
+hostname: hydaelyn-example-01
 write_files:
   - path: /var/lib/hydaelyn/fleet-seed-url
     owner: root:root
@@ -58,7 +59,9 @@ write_files:
       https://hydaelyn.xeiaso.net/img/devel/fleets/example
 ```
 
-Hydaelyn uses cloud-init for `write_files` and systemd-networkd for networking.
+Cloud-init sets the guest hostname from `hostname` or NoCloud `local-hostname`.
+Leave the NoCloud drive attached so cloud-init can set the name on each boot.
+Systemd-networkd still configures networking.
 On first boot, sysupdate verifies the manifest with the fleet key from the
 base image. Hydaelyn activates the confext and makes its accounts and SSH
 keys available. The URL and active confext persist across reboots.

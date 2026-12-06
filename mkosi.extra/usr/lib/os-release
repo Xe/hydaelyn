@@ -1,5 +1,6 @@
 NAME=Hydaelyn
 ID=hydaelyn
 ID_LIKE=arch
+DEFAULT_HOSTNAME=hydaelyn
 SYSEXT_LEVEL=1
 CONFEXT_LEVEL=1

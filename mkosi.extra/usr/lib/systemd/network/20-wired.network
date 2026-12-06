@@ -5,3 +5,9 @@ Name=en* eth*
 [Network]
 DHCP=yes
 IPv6AcceptRA=yes
+
+[DHCPv4]
+UseHostname=no
+
+[DHCPv6]
+UseHostname=no
