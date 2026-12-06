@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Write Hydaelyn fleet user records with SSH public keys from GitHub."""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import urllib.request
+
+from fleet_input import ADMIN_GID, ADMIN_GROUP, MIN_UID, NAME, validate_ssh_keys
+
+
+def account(value):
+    match = re.fullmatch(r"([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)=([0-9]{5})", value)
+    if not match:
+        raise argparse.ArgumentTypeError("Use GITHUB_LOGIN=UID.")
+    name = match[1].lower()
+    uid = int(match[2])
+    if not NAME.fullmatch(name) or name == ADMIN_GROUP:
+        raise argparse.ArgumentTypeError(f"{name!r} cannot be used as a Hydaelyn account name.")
+    if not MIN_UID <= uid < ADMIN_GID:
+        raise argparse.ArgumentTypeError(f"Use a UID between {MIN_UID} and {ADMIN_GID - 1}.")
+    return name, uid
+
+
+def github_keys(name):
+    url = f"https://github.com/{name}.keys"
+    with urllib.request.urlopen(url, timeout=15) as response:
+        if response.geturl() != url:
+            raise ValueError("GitHub redirected the key request. Check the account name.")
+        payload = response.read(1024 * 1024 + 1)
+    if len(payload) > 1024 * 1024:
+        raise ValueError("GitHub returned a response larger than 1 MiB.")
+    keys = [line.strip() for line in payload.decode("utf-8").splitlines() if line.strip()]
+    if not keys:
+        raise ValueError("GitHub returned no SSH public keys.")
+    validate_ssh_keys(name, keys)
+    return keys
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--admin", action="append", type=account, required=True, metavar="LOGIN=UID")
+    parser.add_argument("--user", action="append", type=account, default=[], metavar="LOGIN=UID")
+    args = parser.parse_args()
+    accounts = args.admin + args.user
+    if len({name for name, _ in accounts}) != len(accounts):
+        parser.error("Each GitHub login must be unique.")
+    if len({uid for _, uid in accounts}) != len(accounts):
+        parser.error("Each UID must be unique.")
+
+    admins = {name for name, _ in args.admin}
+    users = []
+    for name, uid in accounts:
+        try:
+            keys = github_keys(name)
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            parser.exit(1, f"{name}: {exc}\n")
+        users.append({"name": name, "uid": uid, "admin": name in admins, "keys": keys})
+    json.dump(users, sys.stdout, indent=2)
+    print()
+
+
+if __name__ == "__main__":
+    main()

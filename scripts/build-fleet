@@ -4,15 +4,12 @@ import argparse
 import datetime
 import json
 import pathlib
-import re
 import subprocess
 import tempfile
 
+from fleet_input import ADMIN_GID, ADMIN_GROUP, MIN_UID, NAME, validate_ssh_keys
+
 ROOT = pathlib.Path(__file__).resolve().parent
-NAME = re.compile(r"[a-z][a-z0-9_-]{0,30}")
-KEY = re.compile(r"(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*(?: [^\r\n]*)?")
-ADMIN_GROUP = "hydaelyn-admin"
-ADMIN_GID = 59999
 
 
 def run(*arguments, **kwargs):
@@ -40,15 +37,11 @@ def build_records(tree, users):
         admin = user.get("admin", False)
         if not NAME.fullmatch(name) or name == ADMIN_GROUP or name in names:
             raise ValueError(f"Invalid or duplicate name: {name}")
-        if type(uid) is not int or not 20000 <= uid < ADMIN_GID or uid in ids:
+        if type(uid) is not int or not MIN_UID <= uid < ADMIN_GID or uid in ids:
             raise ValueError(f"Invalid or duplicate UID: {uid}")
-        if not isinstance(keys, list) or not keys or not all(KEY.fullmatch(key) for key in keys):
-            raise ValueError(f"Invalid SSH public key for {name}")
         if type(admin) is not bool:
             raise ValueError(f"Invalid admin flag for {name}")
-        for key in keys:
-            run("ssh-keygen", "-l", "-f", "/dev/stdin", input=key + "\n",
-                text=True, stdout=subprocess.DEVNULL)
+        validate_ssh_keys(name, keys)
         names.add(name)
         ids.add(uid)
         home = f"/var/home/{name}"
