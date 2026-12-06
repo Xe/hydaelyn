@@ -18,7 +18,13 @@ install -d "$ARTIFACTDIR/io.mkosi.initrd"
 kernels=(/usr/lib/modules/*/vmlinuz)
 [[ ${#kernels[@]} = 1 && -f ${kernels[0]} ]]
 kernel=${kernels[0]%/vmlinuz}
+# Give the initrd the same default as the real root, where cloud-init can set its own name.
+initrd_hostname=$(mktemp)
+trap 'rm -f "$initrd_hostname"' EXIT
+printf 'hydaelyn\n' > "$initrd_hostname"
+chmod 0644 "$initrd_hostname"
 dracut --force --no-hostonly --no-hostonly-cmdline --compress 'zstd -T2' \
     --add 'systemd systemd-veritysetup' \
     --add-drivers 'erofs dm_verity virtio_pci virtio_blk virtio_scsi' \
+    --include "$initrd_hostname" /etc/hostname \
     "$ARTIFACTDIR/io.mkosi.initrd/hydaelyn.img" "${kernel##*/}"
