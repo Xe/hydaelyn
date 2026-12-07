@@ -10,3 +10,7 @@ Keep access to the VM console. If no SSH key works, restore access through
 the hypervisor with the correct signed enrollment media and a recovery
 environment that can mount the VM state disk. The state stores the active
 fleet, so a base rollback preserves the current fleet policy.
+
+Hydaelyn boots with kernel integrity lockdown. It disables debugfs, kexec,
+and console SysRq. Use a normal reboot for updates and recovery.
+The stock kernel still exposes `/proc/sysrq-trigger` to privileged processes.

@@ -26,4 +26,5 @@ dracut --force --no-hostonly --no-hostonly-cmdline --compress 'zstd -T2' \
     --add 'systemd systemd-veritysetup' \
     --add-drivers 'erofs dm_verity virtio_pci virtio_blk virtio_scsi' \
     --include "$initrd_hostname" /etc/hostname \
+    --include /usr/lib/sysctl.d/90-hydaelyn.conf /usr/lib/sysctl.d/90-hydaelyn.conf \
     "$ARTIFACTDIR/io.mkosi.initrd/hydaelyn.img" "${kernel##*/}"

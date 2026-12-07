@@ -197,6 +197,13 @@ set -euo pipefail
 . /usr/lib/os-release
 [[ $NAME == Hydaelyn && $IMAGE_VERSION == "$1" ]]
 [[ $(findmnt -no FSTYPE /) == erofs ]]
+[[ $(cat /sys/kernel/security/lockdown) == *'[integrity]'* ]]
+[[ $(cat /proc/sys/kernel/sysrq) == 0 ]]
+[[ $(cat /proc/sys/kernel/kexec_load_disabled) == 1 ]]
+if grep -qw debugfs /proc/filesystems; then
+    echo "debugfs is registered." >&2
+    exit 1
+fi
 root=$(findmnt -no SOURCE /)
 grep -q '^CRYPT-VERITY-' "/sys/class/block/$(basename "$(readlink -f "$root")")/dm/uuid"
 [[ $(id -u) == 0 ]]
