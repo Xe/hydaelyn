@@ -38,7 +38,7 @@ If you use a separate fleet keyring, follow the [fleet signing example](build-an
 
 To run this build from a Yeetfile, see [Build a fleet image with Yeet](fleet-image-with-yeet.md).
 
-### Enroll with cloud-init
+### Enroll with a NoCloud drive
 
 Publish the versioned `fleet_*.raw`, `SHA256SUMS`, and `SHA256SUMS.gpg` from
 `enrollment` in the same HTTPS directory on Tigris or another sysupdate server.
@@ -46,7 +46,21 @@ End the directory URL with the fleet name passed to `scripts/build-fleet`.
 Upload the image before replacing the manifest and its signature.
 
 Give each VM a NoCloud seed with a unique `instance-id` in `meta-data`.
-On Proxmox, use a custom cloud-init user-data snippet with this content.
+Use a VFAT or ISO9660 volume labeled `CIDATA`. Save this YAML in `user-data`.
+
+```yaml
+version: 1
+hostname: hydaelyn-example-01
+fleet_url: https://hydaelyn.xeiaso.net/img/devel/fleets/example
+```
+
+The native format requires `version: 1` and at least one of `hostname` or
+`fleet_url`. Hydaelyn uses `vendor-data` as a fallback for either field.
+If both files omit the hostname, Hydaelyn uses `local-hostname` from `meta-data`.
+An explicit `systemd.hostname=` kernel parameter takes priority.
+
+Hydaelyn also accepts the existing snippet below. The first line must be
+exactly `#cloud-config`.
 
 ```yaml
 #cloud-config
@@ -59,12 +73,14 @@ write_files:
       https://hydaelyn.xeiaso.net/img/devel/fleets/example
 ```
 
-Cloud-init sets the guest hostname from `hostname` or NoCloud `local-hostname`.
-Leave the NoCloud drive attached so cloud-init can set the name on each boot.
-Systemd-networkd still configures networking.
+Leave the NoCloud drive attached to apply the hostname at each boot.
+Systemd-networkd configures networking.
 On first boot, sysupdate verifies the manifest with the fleet key from the
 base image. Hydaelyn activates the confext and makes its accounts and SSH
 keys available. The URL and active confext persist across reboots.
+
+For provisioning errors, run
+`sudo journalctl -b -u hydaelyn-provision.service` from the VM console.
 
 Publish a higher CalVer to update the fleet. Hydaelyn checks daily. To check
 immediately, run `sudo systemctl start hydaelyn-fleet-update.service`.

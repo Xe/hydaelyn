@@ -1,0 +1,16 @@
+[Unit]
+Description=Read Hydaelyn provisioning data from CIDATA
+After=systemd-udevd.service systemd-tmpfiles-setup.service hydaelyn-enroll.service
+RequiresMountsFor=/var/lib/hydaelyn
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=15s
+RuntimeDirectory=hydaelyn-provision
+RuntimeDirectoryMode=0700
+PrivateMounts=yes
+ExecStart=/usr/libexec/hydaelyn-provision
+
+[Install]
+WantedBy=multi-user.target

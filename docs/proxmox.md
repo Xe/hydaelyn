@@ -15,7 +15,7 @@ vmid=120
 storage=local-lvm
 bridge=vmbr0
 uuid=$(cat /proc/sys/kernel/random/uuid)
-version=v2026.12.06.1
+version=REPLACE_WITH_IMAGE_VERSION
 image=/var/tmp/hydaelyn_$version.qcow2
 
 curl -fL "https://hydaelyn.xeiaso.net/img/devel/install/hydaelyn_$version.qcow2" -o "$image"
@@ -43,21 +43,16 @@ qm resize "$vmid" virtio0 +20G
 
 ## Attach the NoCloud seed
 
-Save the fleet URL in a custom user-data snippet. Keep the `instance-id`
-unique and stable for this VM. Leave the cloud-init disk attached across boots.
+Save the fleet URL in a native Hydaelyn user-data snippet. Keep a unique and
+stable `instance-id` for this VM. Leave the NoCloud drive attached across boots.
 
 ```bash
 mkdir -p /var/lib/vz/snippets
 
 cat > "/var/lib/vz/snippets/hydaelyn-xe-$vmid-user.yaml" <<'EOF'
-#cloud-config
+version: 1
 hostname: xe-lab-01
-write_files:
-  - path: /var/lib/hydaelyn/fleet-seed-url
-    owner: root:root
-    permissions: '0600'
-    content: |
-      https://hydaelyn.xeiaso.net/fleet/xe
+fleet_url: https://hydaelyn.xeiaso.net/fleet/xe
 EOF
 
 printf 'instance-id: hydaelyn-%s\n' "$uuid" \
@@ -69,17 +64,10 @@ qm set "$vmid" --ide2 "$storage:cloudinit" --citype nocloud \
 qm start "$vmid"
 ```
 
-The `hostname` field requires an image with cloud-init hostname support.
-For the published `v2026.12.06` image, use this option before a full VM start.
-If the VM already has QEMU arguments, append the option to its `args` value.
-
-```sh
-qm set "$vmid" --args '-smbios type=11,value=io.systemd.stub.kernel-cmdline-extra=systemd.hostname=xe-lab-01'
-```
-
-On an image with hostname support, you can also place the fleet snippet in
-`cicustom vendor=...`. Remove its `hostname` line to use the VM name from
-Proxmox's generated user-data. [Proxmox cloud-init implementation](https://github.com/proxmox/qemu-server/blob/master/src/PVE/QemuServer/Cloudinit.pm#L101)
+To use the Proxmox VM name, remove `hostname` from the native snippet.
+Pass the snippet as `cicustom vendor=...` and let Proxmox generate `user-data`.
+Existing snippets with `#cloud-config` on the first line also work.
+[NoCloud input formats](fleet-enrollment.md#enroll-with-a-nocloud-drive)
 
 ## Connect over SSH
 
@@ -88,7 +76,9 @@ a private key that matches a public key in the Xe fleet. Run `uname -n`
 to check the guest hostname.
 
 If the VM does not accept SSH, open its serial console with
-`qm terminal "$vmid"`. [Proxmox cloud-init documentation](https://github.com/proxmox/pve-docs/blob/master/qm-cloud-init.adoc)
+`qm terminal "$vmid"`. Check the provisioning log with
+`sudo journalctl -b -u hydaelyn-provision.service`.
+[Proxmox NoCloud drive documentation](https://github.com/proxmox/pve-docs/blob/master/qm-cloud-init.adoc)
 
 ## Diagnose a missing IPv4 lease
 

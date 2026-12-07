@@ -35,7 +35,7 @@ cleanup() {
         for i in "${!pids[@]}"; do
             for identity in "$rotated" "$admin"; do
                 if ssh_node "$((i + 1))" "$identity" \
-                    'sudo journalctl -b --no-pager -n 45 -u hydaelyn-k3s.service -u hydaelyn-k3s-on-boot.service -u systemd-sysext.service -u hydaelyn-enroll.service -u systemd-confext.service -u hydaelyn-boot-health.service -u hydaelyn-update.service -u cloud-init-main.service -u hydaelyn-fleet-update.service' 2>/dev/null; then
+                    'sudo journalctl -b --no-pager -n 45 -u hydaelyn-k3s.service -u hydaelyn-k3s-on-boot.service -u systemd-sysext.service -u hydaelyn-enroll.service -u systemd-confext.service -u hydaelyn-boot-health.service -u hydaelyn-update.service -u hydaelyn-provision.service -u hydaelyn-fleet-update.service' 2>/dev/null; then
                     break
                 fi
             done
@@ -94,13 +94,22 @@ ssh_node() {
 boot() {
     local index=$1 mode=${2:-enrolled} uuid socket_mode memory=768 cores=1
     local -a cluster=() provision=()
-    if [[ $mode == enrolled ]]; then
-        if (( index == 1 )); then
-            provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/cloud-init.img")
-        else
-            provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/fleet/initial/enroll.img")
-        fi
-    fi
+    local -a offline_seed=(-drive "if=virtio,format=raw,readonly=on,file=$common/fleet/initial/enroll.img")
+    case $mode in
+        enrolled)
+            if (( index == 1 )); then
+                provision=(-drive "if=none,id=seed,media=cdrom,format=raw,readonly=on,file=$common/native-seed.iso"
+                           -device ide-cd,bus=ide.0,drive=seed)
+            else
+                provision=("${offline_seed[@]}")
+            fi
+            ;;
+        legacy) provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/legacy-seed.img") ;;
+        invalid)
+            provision=("${offline_seed[@]}" -drive "if=virtio,format=raw,readonly=on,file=$common/invalid-seed.img")
+            ;;
+        unenrolled) ;;
+    esac
     if [[ $mode == enrolled ]] && "$check_k3s"; then
         memory=2048
         cores=2
@@ -134,6 +143,15 @@ wait_for_ssh() {
     done
     echo "VM $index did not accept SSH." >&2
     return 1
+}
+check_seed_enrollment() {
+    local index=$1 key=$2
+    [[ $(ssh_node "$index" "$key" sudo cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
+    [[ $(ssh_node "$index" "$key" uname -n) == hydaelyn-enrolled ]]
+    ssh_node "$index" "$key" 'test ! -e /etc/hostname &&
+        test "$(sudo stat -c "%U:%G %a" /var/lib/hydaelyn/fleet-seed-url)" = "root:root 600" &&
+        test "$(sudo readlink /var/lib/confexts/fleet.raw)" != "" &&
+        systemctl is-active --quiet hydaelyn-provision.service'
 }
 stop_guest() {
     local index=$1 key=$2 pid
@@ -171,9 +189,7 @@ if "$check_enrollment"; then
 fi
 boot 1
 wait_for_ssh 1 "$admin"
-[[ $(ssh_node 1 "$admin" sudo cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
-[[ $(ssh_node 1 "$admin" uname -n) == hydaelyn-enrolled ]]
-ssh_node 1 "$admin" 'test ! -e /etc/hostname && { sudo cloud-init status --wait || test "$?" -eq 2; }'
+check_seed_enrollment 1 "$admin"
 ssh_node 1 "$admin" 'sudo systemctl is-enabled hydaelyn-fleet-update.timer &&
     sudo systemctl stop hydaelyn-fleet-update.timer'
 ssh_node 1 "$admin" "sudo bash -s -- '$version'" <<'GUEST'
@@ -203,7 +219,9 @@ if "$check_enrollment" || "$check_k3s"; then
     second=$(ssh_node 2 "$admin" cat /etc/machine-id)
     [[ $first != "$second" ]]
     [[ $(ssh_node 2 "$admin" uname -n) == hydaelyn ]]
-    ssh_node 2 "$admin" 'test ! -e /etc/hostname && { sudo cloud-init status --wait || test "$?" -eq 2; }'
+    ssh_node 2 "$admin" 'test ! -e /etc/hostname &&
+        test ! -e /var/lib/hydaelyn/fleet-seed-url &&
+        systemctl is-active --quiet hydaelyn-provision.service'
     [[ $(awk '{print $3}' "$work/known_hosts" | sort -u | wc -l) == 2 ]]
     if ! "$check_k3s"; then
         stop_guest 2 "$admin"
@@ -407,3 +425,23 @@ fi
 [[ $(ssh_node 1 "$rotated" uname -n) == hydaelyn-enrolled ]]
 [[ $(ssh_node 1 "$rotated" cat /etc/machine-id) == "$first" ]]
 [[ $(ssh_node 1 "$rotated" cat /var/lib/hydaelyn/boot-smoke) == persists ]]
+
+if "$check_enrollment"; then
+    boot 4 legacy
+    wait_for_ssh 4 "$rotated"
+    check_seed_enrollment 4 "$rotated"
+    stop_guest 4 "$rotated"
+    boot 4 unenrolled
+    wait_for_ssh 4 "$rotated"
+    [[ $(ssh_node 4 "$rotated" uname -n) == hydaelyn ]]
+    [[ $(ssh_node 4 "$rotated" sudo cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
+    stop_guest 4 "$rotated"
+
+    boot 3 invalid
+    wait_for_ssh 3 "$admin"
+    [[ $(ssh_node 3 "$admin" uname -n) == hydaelyn ]]
+    ssh_node 3 "$admin" 'test ! -e /var/lib/hydaelyn/fleet-seed-url &&
+        systemctl is-failed --quiet hydaelyn-provision.service &&
+        sudo journalctl -b -u hydaelyn-provision.service --grep="Use a single HTTPS fleet URL"'
+    stop_guest 3 "$admin"
+fi

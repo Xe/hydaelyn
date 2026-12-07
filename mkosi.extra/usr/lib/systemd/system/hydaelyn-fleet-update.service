@@ -1,7 +1,7 @@
 [Unit]
 Description=Fetch and apply a signed Hydaelyn fleet configuration
 Wants=network-online.target
-After=network-online.target cloud-init-network.service systemd-confext.service systemd-tmpfiles-setup.service
+After=network-online.target hydaelyn-provision.service systemd-confext.service systemd-tmpfiles-setup.service
 RequiresMountsFor=/var/lib/hydaelyn /var/lib/confexts
 ConditionPathExists=/var/lib/hydaelyn/fleet-seed-url
 

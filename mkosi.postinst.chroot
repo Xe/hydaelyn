@@ -3,11 +3,10 @@ set -euo pipefail
 
 printf 'VERSION_ID=%s\nPRETTY_NAME="Hydaelyn %s"\n' "$IMAGE_VERSION" "$IMAGE_VERSION" >> /usr/lib/os-release
 ln -sfn ../usr/lib/os-release /etc/os-release
-ln -sfn ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 : > /etc/machine-id
 rm -f /var/lib/dbus/machine-id /var/lib/systemd/random-seed /etc/ssh/ssh_host_*
 rm -f /etc/ssh/sshd_config.d/20-systemd-userdb.conf
-# Cloud-init requests the distribution's sshd unit when a datasource is present.
+# Hydaelyn runs its own SSH service.
 ln -sfn /dev/null /etc/systemd/system/sshd.service
 sed -i '/^passwd:/ { /\bsystemd\b/! s/$/ systemd/; }
         /^group:/ { /\bsystemd\b/! s/$/ systemd/; }' /etc/nsswitch.conf
@@ -18,7 +17,7 @@ install -d "$ARTIFACTDIR/io.mkosi.initrd"
 kernels=(/usr/lib/modules/*/vmlinuz)
 [[ ${#kernels[@]} = 1 && -f ${kernels[0]} ]]
 kernel=${kernels[0]%/vmlinuz}
-# Give the initrd the same default as the real root, where cloud-init can set its own name.
+# Use the same default hostname in the initrd and the real root.
 initrd_hostname=$(mktemp)
 trap 'rm -f "$initrd_hostname"' EXIT
 printf 'hydaelyn\n' > "$initrd_hostname"

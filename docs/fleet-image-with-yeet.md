@@ -78,7 +78,7 @@ The output directory contains four files.
 
 ## Publish the fleet
 
-For cloud-init enrollment, publish the first three files to an HTTPS directory that the VM can read. Use a directory that ends in the fleet name. The example uses a public Tigris bucket and the AWS CLI. [Tigris S3 setup](https://www.tigrisdata.com/features/)
+For NoCloud enrollment, publish the first three files to an HTTPS directory that the VM can read. Use a directory that ends in the fleet name. The example uses a public Tigris bucket and the AWS CLI. [Tigris S3 setup](https://www.tigrisdata.com/features/)
 
 Configure AWS CLI credentials with permission to write to `xe-hydaelyn`. If you use a different bucket, set `TIGRIS_BUCKET` to its name. Run this block from the same shell as the build.
 
@@ -105,7 +105,8 @@ Configure AWS CLI credentials with permission to write to `xe-hydaelyn`. If you 
 )
 ```
 
-Use `https://hydaelyn.xeiaso.net/img/devel/fleets/example` in the VM's cloud-init user-data. Follow the [NoCloud example](fleet-enrollment.md#enroll-with-cloud-init) to write the URL to the VM.
+Use `https://hydaelyn.xeiaso.net/img/devel/fleets/example` as `fleet_url` in the VM's NoCloud `user-data`.
+[NoCloud example](fleet-enrollment.md#enroll-with-a-nocloud-drive)
 
 For offline enrollment, attach `enroll.img` as described in the [local disk instructions](fleet-enrollment.md#enroll-with-a-local-disk).
 

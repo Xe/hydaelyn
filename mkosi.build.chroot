@@ -1,0 +1,20 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+cd "$SRCDIR"
+target=x86_64-unknown-linux-musl
+export CARGO_TARGET_DIR="$PWD/target"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS='-C target-feature=+crt-static -C link-self-contained=yes'
+
+if [[ $WITH_TESTS == 1 ]]; then
+    cargo test --locked --workspace --target "$target"
+fi
+cargo build --release --locked --workspace --target "$target"
+binary="$CARGO_TARGET_DIR/$target/release/hydaelyn-provision"
+segments=$(LC_ALL=C readelf --program-headers --wide "$binary")
+dynamic=$(LC_ALL=C readelf --dynamic --wide "$binary")
+if [[ $segments == *INTERP* || $dynamic == *'(NEEDED)'* ]]; then
+    echo "hydaelyn-provision must be statically linked." >&2
+    exit 1
+fi
+install -Dm0755 "$binary" "$DESTDIR/usr/libexec/hydaelyn-provision"

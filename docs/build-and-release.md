@@ -2,7 +2,26 @@
 
 Install mkosi 26, pacman, the Arch keyring, erofs-utils with zstd, systemd-repart
 257 or later, ukify, QEMU, OVMF, GnuPG, and mtools. The Fedora build includes
-the packages listed in the GitHub Actions workflow.
+the packages listed in the GitHub Actions workflow. Install `genisoimage` to
+build the QEMU smoke fixtures.
+
+## Build Rust software into the image
+
+Create each Rust package under `crates/`. The root Cargo workspace shares one
+`Cargo.lock` and one `target/` directory across packages.
+
+Run `cargo test --locked --workspace` from the repository root. For a local
+static release build, install the `x86_64-unknown-linux-musl` Rust target. Run
+the following command.
+
+```sh
+cargo build --locked --release --workspace --target x86_64-unknown-linux-musl
+```
+
+`scripts/build` stages the Cargo workspace for mkosi. The build hook installs
+`hydaelyn-provision` from `target/x86_64-unknown-linux-musl/release/` into
+`/usr/libexec/` in the image. To ship another binary, add its install command
+to `mkosi.build.chroot`.
 
 ## Generate production keys
 

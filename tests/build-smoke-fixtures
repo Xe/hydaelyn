@@ -147,5 +147,17 @@ write_files:
       $origin/fleets/test
 YAML
 printf 'instance-id: hydaelyn-fleet-smoke\n' > "$work/meta-data"
-mkfs.vfat -n CIDATA -C "$common/cloud-init.img" 1024
-mcopy -i "$common/cloud-init.img" "$work/user-data" "$work/meta-data" ::
+mkfs.vfat -n CIDATA -C "$common/legacy-seed.img" 1024
+mcopy -i "$common/legacy-seed.img" "$work/user-data" "$work/meta-data" ::
+
+cat > "$work/user-data" <<YAML
+version: 1
+hostname: hydaelyn-enrolled
+fleet_url: $origin/fleets/test
+YAML
+genisoimage -quiet -R -J -V cidata -o "$common/native-seed.iso" \
+    "$work/user-data" "$work/meta-data"
+
+printf 'version: 1\nhostname: should-not-apply\nfleet_url: http://invalid.example/fleets/test\n' > "$work/user-data"
+mkfs.vfat -n CIDATA -C "$common/invalid-seed.img" 1024
+mcopy -i "$common/invalid-seed.img" "$work/user-data" "$work/meta-data" ::

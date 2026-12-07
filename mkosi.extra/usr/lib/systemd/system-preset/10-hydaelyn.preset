@@ -5,11 +5,7 @@ enable systemd-sysext.service
 enable hydaelyn-enroll.service
 enable hydaelyn-fleet-bootstrap.service
 enable hydaelyn-fleet-update.timer
-enable cloud-init-main.service
-enable cloud-init-local.service
-enable cloud-init-network.service
-enable cloud-config.service
-enable cloud-final.service
+enable hydaelyn-provision.service
 enable hydaelyn-sshd.service
 enable hydaelyn-k3s-on-boot.service
 enable hydaelyn-boot-health.service

@@ -1,5 +1,8 @@
 # Boot Hydaelyn on Vultr
 
+These instructions apply to older images that included cloud-init. Images
+with the Rust provisioner cannot enroll a fresh instance from Vultr user data.
+
 Import a raw Hydaelyn disk as a UEFI snapshot. Start a Cloud Compute instance
 from the snapshot. On first boot, cloud-init reads Vultr user data and Hydaelyn
 enrolls in your fleet.
@@ -7,16 +10,11 @@ enrolls in your fleet.
 ## Prepare the disk and user data
 
 Use an x86-64 image that includes the `Vultr` cloud-init datasource.
-If you use a published release, find the disk URL in `image_url`.
-[Latest release metadata](https://hydaelyn.xeiaso.net/img/devel/version.json)
-
-If your image predates Vultr datasource support, build a new image from this
-checkout.
-[Build and release Hydaelyn](build-and-release.md)
+Use the disk URL for that specific release.
 
 Publish a signed fleet bundle at an HTTPS URL that the instance can reach.
 Make sure that the base image trusts the fleet signing key.
-[Publish a fleet bundle](fleet-enrollment.md#enroll-with-cloud-init)
+[Publish a fleet bundle](fleet-enrollment.md#enroll-with-a-nocloud-drive)
 
 Replace the version and path with the values for your image. The example
 uses the path of a local build from the root of the checkout.

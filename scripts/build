@@ -31,6 +31,9 @@ mkdir -p mkosi.output
 output=$(mktemp -d "$PWD/mkosi.output/.build.XXXXXXXX")
 tree=$(mktemp -d)
 trap 'rm -rf "$tree" "$output"' EXIT
+# Keep mkosi's workspace and release files outside the Cargo source mount.
+mkdir "$tree/source"
+cp -a Cargo.toml Cargo.lock crates "$tree/source/"
 if [[ -n ${HYDAELYN_EXTRA_TREE:-} ]]; then
     install -d "$tree/root"
     cp -a "$HYDAELYN_EXTRA_TREE/." "$tree/root/"
@@ -45,7 +48,8 @@ done
 # Use a real, empty file to stop mkosi adding a second default initrd.
 touch "$tree/empty.initrd"
 
-mkosi --image-version="$version" --extra-tree="$tree/root" --initrd="$tree/empty.initrd" --output-directory="$output" build
+mkosi --image-version="$version" --build-sources="$tree/source" \
+    --extra-tree="$tree/root" --initrd="$tree/empty.initrd" --output-directory="$output" build
 
 shopt -s nullglob
 stem="$output/hydaelyn_$version"

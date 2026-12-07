@@ -1,0 +1,5 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+# mkosi bind-mounts the build resolver into network-enabled chroot scripts.
+ln -sfn ../run/systemd/resolve/stub-resolv.conf "$BUILDROOT/etc/resolv.conf"
