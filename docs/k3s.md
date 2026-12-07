@@ -17,6 +17,13 @@ sudo hydaelyn-k3s stage
 sudo hydaelyn-k3s activate
 ```
 
+For automatic installation, add `"extensions": ["k3s"]` to the signed fleet
+configuration. Install each node's role configuration first. On agents,
+install the join token before you start the fleet extension service. If the
+role configuration arrives after fleet enrollment, run
+`sudo systemctl start hydaelyn-fleet-extensions.service`.
+[Fleet extension policy](fleet-enrollment.md#set-reboot-and-extension-policy)
+
 The server stores its generated token in `/var/lib/rancher/k3s/server`.
 The server writes its admin kubeconfig to `/var/lib/rancher/k3s/k3s.yaml`.
 Update servers before agents. Back up cluster state before a Kubernetes

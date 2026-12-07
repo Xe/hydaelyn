@@ -25,6 +25,25 @@ def record(directory, filename, value):
     write(directory / filename, json.dumps(value) + "\n")
 
 
+def build_fleet(tree, config):
+    if isinstance(config, list):
+        build_records(tree, config)
+        return
+    if not isinstance(config, dict) or config.keys() - {"users", "automatic_reboots", "extensions"}:
+        raise ValueError("Expected a users array or a fleet configuration object")
+    reboots = config.get("automatic_reboots", False)
+    if type(reboots) is not bool:
+        raise ValueError("automatic_reboots must be a boolean")
+    extensions = config.get("extensions", [])
+    if extensions not in ([], ["k3s"]):
+        raise ValueError("extensions must be [] or [\"k3s\"]")
+    build_records(tree, config.get("users"))
+    if reboots:
+        write(tree / "etc/hydaelyn/automatic-reboots", "")
+    for extension in extensions:
+        write(tree / "etc/hydaelyn/extensions" / extension, "")
+
+
 def build_records(tree, users):
     if not isinstance(users, list) or not users:
         raise ValueError("The fleet must contain users")
@@ -78,7 +97,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fleet")
     parser.add_argument("version", nargs="?")
-    parser.add_argument("users", type=pathlib.Path)
+    parser.add_argument("config", type=pathlib.Path, help="JSON fleet configuration or users array")
     parser.add_argument("signing_key")
     parser.add_argument("output", type=pathlib.Path)
     args = parser.parse_args()
@@ -93,7 +112,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(tmp)
         tree = work / "tree"
-        build_records(tree, json.loads(args.users.read_text(encoding="utf-8")))
+        build_fleet(tree, json.loads(args.config.read_text(encoding="utf-8")))
         bundle = f"fleet_{args.fleet}_{version}.raw"
         run("mkfs.erofs", "-d0", "-zzstd", "--workers=2", "-T", str(timestamp), "--all-root",
             str(work / bundle), str(tree))

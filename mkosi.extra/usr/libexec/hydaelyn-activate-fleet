@@ -59,4 +59,7 @@ if [[ $mode != --offline ]]; then
         systemd-confext refresh
         exit 1
     fi
+    if ! systemctl --no-block start hydaelyn-fleet-extensions.service; then
+        echo "Could not queue installation of fleet extensions." >&2
+    fi
 fi

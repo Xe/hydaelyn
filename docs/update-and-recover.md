@@ -6,6 +6,9 @@ candidate. systemd-boot selects the previous working entry after three
 failed candidate boots. The firmware boot menu also lets you select the
 previous entry manually.
 
+To reboot automatically after staging a new update, set `automatic_reboots`
+in the signed [fleet configuration](fleet-enrollment.md#set-reboot-and-extension-policy).
+
 Keep access to the VM console. If no SSH key works, restore access through
 the hypervisor with the correct signed enrollment media and a recovery
 environment that can mount the VM state disk. The state stores the active

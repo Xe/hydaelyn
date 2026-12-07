@@ -27,6 +27,38 @@ It reads each user's keys from `https://github.com/LOGIN.keys`.
 Use the same UID and role assignments each time you generate the file.
 Review the keys before you sign the fleet image.
 
+### Set reboot and extension policy
+
+To set fleet policy, pass a JSON object to `scripts/build-fleet`. Put your
+existing array of user records in `users`. Replace the example key with a
+full OpenSSH public key.
+
+```json
+{
+  "users": [
+    {
+      "name": "operator",
+      "uid": 21000,
+      "admin": true,
+      "keys": ["ssh-ed25519 REPLACE_WITH_PUBLIC_KEY"]
+    }
+  ],
+  "automatic_reboots": true,
+  "extensions": ["k3s"]
+}
+```
+
+`automatic_reboots` defaults to `false`. With `true`, the VM reboots after it
+successfully stages a new base update. Each VM follows its own update timer.
+
+`extensions` defaults to an empty list. Use `["k3s"]` to install K3s on fleet
+nodes that have a K3s role configuration. The fleet installs K3s from the
+signed release feed. K3s upgrades still use the node-by-node procedure. An
+empty list disables automatic installation and leaves installed K3s in place.
+[Prepare the K3s role and agent token](k3s.md)
+
+### Build and sign the fleet bundle
+
 Build the signed fleet bundle and enrollment disk.
 
 ```sh

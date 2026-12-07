@@ -1,0 +1,15 @@
+[Unit]
+Description=Install the K3s extension selected by the fleet
+Wants=network-online.target
+After=network-online.target systemd-sysext.service systemd-confext.service hydaelyn-fleet-bootstrap.service
+ConditionPathExists=/etc/hydaelyn/extensions/k3s
+ConditionPathExists=/etc/hydaelyn/k3s.yaml
+ConditionPathExists=/etc/hydaelyn/k3s-role
+
+[Service]
+Type=oneshot
+TimeoutStartSec=25min
+ExecStart=/usr/bin/hydaelyn-k3s install-if-missing
+
+[Install]
+WantedBy=multi-user.target

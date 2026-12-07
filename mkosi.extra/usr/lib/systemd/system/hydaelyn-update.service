@@ -10,5 +10,5 @@ Type=oneshot
 TimeoutStartSec=25min
 # Clear incomplete downloads while retaining both complete, bootable versions.
 ExecStartPre=/usr/lib/systemd/systemd-sysupdate vacuum
-ExecStart=/usr/lib/systemd/systemd-sysupdate update
+ExecStart=/usr/libexec/hydaelyn-update
 ExecStartPost=/usr/bin/sync

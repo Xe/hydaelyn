@@ -1,0 +1,8 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+options=()
+if [[ -f /etc/hydaelyn/automatic-reboots ]]; then
+    options+=(--reboot)
+fi
+exec /usr/lib/systemd/systemd-sysupdate "${options[@]}" update

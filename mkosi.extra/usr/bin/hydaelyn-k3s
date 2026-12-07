@@ -10,6 +10,17 @@ case ${1:-} in
         /usr/lib/systemd/systemd-sysupdate --component=k3s vacuum
         exec /usr/lib/systemd/systemd-sysupdate --component=k3s update
         ;;
+    install-if-missing)
+        if [[ -L /var/lib/extensions/k3s.raw ]]; then exit 0; fi
+        IFS= read -r role < /etc/hydaelyn/k3s-role
+        [[ $role == server || $role == agent ]]
+        if [[ $role == agent && ! -s $state/k3s/agent-token ]]; then
+            echo "Install the K3s agent token first." >&2
+            exit 1
+        fi
+        /usr/lib/systemd/systemd-sysupdate --component=k3s vacuum
+        /usr/lib/systemd/systemd-sysupdate --component=k3s update
+        ;&
     activate)
         [[ -f /etc/hydaelyn/k3s.yaml ]] || {
             echo "Install the K3s role configuration first." >&2
@@ -46,7 +57,7 @@ case ${1:-} in
         fi
         ;;
     *)
-        echo "Usage: hydaelyn-k3s stage|activate" >&2
+        echo "Usage: hydaelyn-k3s stage|activate|install-if-missing" >&2
         exit 2
         ;;
 esac
