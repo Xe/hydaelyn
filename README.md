@@ -11,6 +11,8 @@ A separate ext4 partition stores `/var` across all OS updates.
 - [Build and release Hydaelyn](docs/build-and-release.md)
 - [Enroll a VM in a fleet](docs/fleet-enrollment.md)
 - [Create a Proxmox VM for the Xe fleet](docs/proxmox.md)
+- [Boot Hydaelyn on AWS](docs/aws.md)
+- [Boot Hydaelyn on Vultr](docs/vultr.md)
 - [Build a fleet image with Yeet](docs/fleet-image-with-yeet.md)
 - [Update and recover a VM](docs/update-and-recover.md)
 - [Install and update K3s](docs/k3s.md)
