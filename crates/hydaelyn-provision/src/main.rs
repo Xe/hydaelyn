@@ -1,3 +1,4 @@
+mod cloud;
 mod seed;
 
 use std::error::Error;
@@ -32,11 +33,37 @@ fn main() -> ExitCode {
 }
 
 fn provision() -> Result<()> {
-    let Some(medium) = discover_medium()? else {
-        println!("No CIDATA seed found.");
+    let cmdline = fs::read_to_string("/proc/cmdline")?;
+    let (config, source) = if let Some(medium) = discover_medium()? {
+        (read_medium(&medium)?, "CIDATA")
+    } else if let Some(provider) = cloud::detect() {
+        println!("Reading provisioning data from {}.", provider.name());
+        (cloud::fetch(provider)?, provider.name())
+    } else {
+        println!("No CIDATA seed or supported cloud platform found.");
         return Ok(());
     };
 
+    if let Some(hostname) = config.hostname
+        && !kernel_sets_hostname(&cmdline)
+    {
+        // SAFETY: hostname is a live byte slice for the duration of the syscall.
+        let result = unsafe { libc::sethostname(hostname.as_ptr().cast(), hostname.len()) };
+        if result != 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        println!("Applied the hostname from {source}.");
+    }
+    if let Some(url) = config.fleet_url {
+        let installed = install_fleet_url(Path::new(FLEET_URL), Path::new(ACTIVE_FLEET), &url)?;
+        if installed {
+            println!("Installed the fleet seed URL from {source}.");
+        }
+    }
+    Ok(())
+}
+
+fn read_medium(medium: &Medium) -> Result<seed::Config> {
     let directory = Path::new(MOUNTPOINT);
     run_command(
         "/usr/bin/mount",
@@ -54,25 +81,7 @@ fn provision() -> Result<()> {
     let unmount = run_command("/usr/bin/umount", &["--", MOUNTPOINT]);
     let config = config?;
     unmount?;
-
-    if let Some(hostname) = config.hostname {
-        let cmdline = fs::read_to_string("/proc/cmdline")?;
-        if !kernel_sets_hostname(&cmdline) {
-            // SAFETY: hostname is a live byte slice for the duration of the syscall.
-            let result = unsafe { libc::sethostname(hostname.as_ptr().cast(), hostname.len()) };
-            if result != 0 {
-                return Err(io::Error::last_os_error().into());
-            }
-            println!("Applied the hostname from CIDATA.");
-        }
-    }
-    if let Some(url) = config.fleet_url {
-        let installed = install_fleet_url(Path::new(FLEET_URL), Path::new(ACTIVE_FLEET), &url)?;
-        if installed {
-            println!("Installed the fleet seed URL from CIDATA.");
-        }
-    }
-    Ok(())
+    Ok(config)
 }
 
 fn discover_medium() -> Result<Option<Medium>> {

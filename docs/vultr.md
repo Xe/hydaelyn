@@ -1,16 +1,12 @@
 # Boot Hydaelyn on Vultr
 
-These instructions apply to older images that included cloud-init. Images
-with the Rust provisioner cannot enroll a fresh instance from Vultr user data.
-
 Import a raw Hydaelyn disk as a UEFI snapshot. Start a Cloud Compute instance
-from the snapshot. On first boot, cloud-init reads Vultr user data and Hydaelyn
-enrolls in your fleet.
+from the snapshot. On first boot, the Hydaelyn provisioner reads Vultr user
+data and enrolls the instance in your fleet.
 
 ## Prepare the disk and user data
 
-Use an x86-64 image that includes the `Vultr` cloud-init datasource.
-Use the disk URL for that specific release.
+Use an x86-64 image with Vultr support in `hydaelyn-provision`.
 
 Publish a signed fleet bundle at an HTTPS URL that the instance can reach.
 Make sure that the base image trusts the fleet signing key.
@@ -30,16 +26,13 @@ qemu-img info "$raw"
 
 Save this file as `vultr-user-data.yaml`. Replace the hostname and fleet URL.
 The fleet bundle supplies the login accounts and SSH keys.
+If you omit the hostname, Hydaelyn uses the hostname from Vultr metadata.
+Existing snippets with `#cloud-config` on the first line also work.
 
 ```yaml
-#cloud-config
+version: 1
 hostname: hydaelyn-vultr-01
-write_files:
-  - path: /var/lib/hydaelyn/fleet-seed-url
-    owner: root:root
-    permissions: '0600'
-    content: |
-      https://fleet.example.com/fleets/example
+fleet_url: https://fleet.example.com/fleets/example
 ```
 
 ## Import a UEFI snapshot
@@ -103,13 +96,12 @@ fleet account.
 
 ```sh
 ssh operator@INSTANCE_IP
-sudo cloud-init status --long
+sudo journalctl -b -u hydaelyn-provision.service
 sudo journalctl -b -u hydaelyn-fleet-update.service
 findmnt /var
 ```
 
-Make sure that cloud-init reports the Vultr datasource. If SSH fails, open
-the web console for the instance. If the firmware cannot find the boot disk,
-make sure that you imported the snapshot with `--uefi`. If cloud-init cannot
-read user data, make sure that the guest can reach `169.254.169.254`.
-[Vultr datasource reference](https://docs.cloud-init.io/en/latest/reference/datasources/vultr.html)
+Check that the provisioning log reports Vultr. If SSH fails, open the web
+console for the instance. If the firmware cannot find the boot disk, check
+that you imported the snapshot with `--uefi`. If the provisioner cannot
+read user data, check that the guest can reach `169.254.169.254`.
