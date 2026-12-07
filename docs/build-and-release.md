@@ -49,6 +49,12 @@ The release workflow uploads to the `img/devel/` prefix in the `xe-hydaelyn` buc
 Installation disks are under `install/`. Sysupdate reads the `base/` and `k3s/` feeds.
 The public URL for this prefix is `https://hydaelyn.xeiaso.net/img/devel`.
 
+The channel's [version.json](https://hydaelyn.xeiaso.net/img/devel/version.json)
+describes the latest base release. It contains `version`, `image_url`,
+`checksums_url`, and `signature_url`. The publisher updates this file after
+it checks the release artifacts. A K3s-only publish leaves the base release
+metadata in place.
+
 Connect `hydaelyn.xeiaso.net` to the public bucket in Tigris.
 The workflow downloads the published files through this domain to check them.
 For a different destination, set the repository variables `TIGRIS_BUCKET`,

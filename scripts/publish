@@ -116,3 +116,27 @@ fi
 if [[ -f $dist/k3s/k3s_$version.raw ]]; then
     publish_component k3s "$dist/k3s" "k3s_$version.raw"
 fi
+
+if [[ -d $dist/base ]]; then
+    install_url="$public/install/$install_image"
+    cat > "$temp/version.json" <<EOF
+{
+  "version": "$version",
+  "image_url": "$install_url",
+  "checksums_url": "$install_url.SHA256SUMS",
+  "signature_url": "$install_url.SHA256SUMS.gpg"
+}
+EOF
+    s3 put-object --bucket "$bucket" --key "$prefix/version.json" \
+        --body "$temp/version.json" --content-type application/json \
+        --cache-control 'no-cache,max-age=0,must-revalidate' > /dev/null
+    for attempt in {1..6}; do
+        if curl -fsS -H 'Cache-Control: no-cache' "$public/version.json" -o "$temp/public.version" &&
+           cmp -s "$temp/version.json" "$temp/public.version"; then
+            exit 0
+        fi
+        if (( attempt < 6 )); then sleep 2; fi
+    done
+    echo "The public release metadata does not match $version." >&2
+    exit 1
+fi
