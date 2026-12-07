@@ -105,8 +105,21 @@ git tag -s "$version" -m "Hydaelyn $version"
 git push origin "refs/tags/$version"
 ```
 
-Run the workflow manually on the default branch to publish K3s alone.
-The manual run resolves the UTC version once for both build and publish.
-Set the workflow version input or the `HYDAELYN_VERSION` repository
-variable to override it. Tag-triggered runs use the tag's version.
-The workflow publishes a signed checksum beside each installation disk.
+### Run a release manually
+
+In GitHub Actions, open **Hydaelyn**. Select **Run workflow** on `main`.
+Keep **Release components** set to `full` to build and publish the base and K3s.
+
+```sh
+gh workflow run release.yml --ref main -f components=full
+```
+
+A full manual release uses the current UTC minute for its CalVer. The
+workflow uses this CalVer for the build and publish steps. After the smoke
+tests pass, it publishes the signed artifacts and updates `version.json`.
+A manual run publishes directly from the selected commit on `main`.
+
+To publish K3s alone, select `k3s`. For a K3s-only release, use the `version`
+input or the `HYDAELYN_VERSION` repository variable to override the CalVer.
+Tag-triggered runs use the tag version. The workflow publishes a signed
+checksum beside each installation disk.

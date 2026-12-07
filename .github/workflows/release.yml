@@ -8,8 +8,15 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      components:
+        description: Release components
+        type: choice
+        default: full
+        options:
+          - full
+          - k3s
       version:
-        description: Override the UTC CalVer for the K3s component
+        description: Override the UTC CalVer for a K3s-only release
         required: false
         type: string
 
@@ -114,15 +121,18 @@ jobs:
       RELEASE_PUBLIC_KEY: ${{ vars.HYDAELYN_RELEASE_PUBLIC_KEY }}
       FLEET_PUBLIC_KEY: ${{ vars.HYDAELYN_FLEET_PUBLIC_KEY }}
       HYDAELYN_VERSION: ${{ inputs.version || vars.HYDAELYN_VERSION }}
+      BUILD_BASE: ${{ github.event_name == 'push' || inputs.components == 'full' }}
     steps:
       - uses: actions/checkout@v4
       - name: Resolve the release version
         id: version
         run: |
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
-            version=$(scripts/version)
-          else
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
             version=$(scripts/version "$GITHUB_REF_NAME")
+          elif [[ $BUILD_BASE == true ]]; then
+            version=$(env -u HYDAELYN_VERSION scripts/version)
+          else
+            version=$(scripts/version)
           fi
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Install build tools
@@ -132,9 +142,9 @@ jobs:
           HYDAELYN_VERSION: ${{ steps.version.outputs.version }}
         run: |
           docker run --rm --privileged -v "$GITHUB_WORKSPACE:/src" -w /src \
-            -e GITHUB_EVENT_NAME -e PUBLIC_ORIGIN -e PUBLISH_PREFIX -e RELEASE_PUBLIC_KEY \
+            -e BUILD_BASE -e PUBLIC_ORIGIN -e PUBLISH_PREFIX -e RELEASE_PUBLIC_KEY \
             -e FLEET_PUBLIC_KEY -e HYDAELYN_VERSION hydaelyn-builder bash -euo pipefail -c '
-              if [[ $GITHUB_EVENT_NAME == push ]]; then
+              if [[ $BUILD_BASE == true ]]; then
                 export GNUPGHOME=$(mktemp -d)
                 trap '\''rm -rf "$GNUPGHOME"'\'' EXIT
                 printf "%s" "$RELEASE_PUBLIC_KEY" | base64 -d > "$GNUPGHOME/release.gpg"
