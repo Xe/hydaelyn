@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+if [[ ${1:-} == --help && $# == 1 ]]; then
+    echo 'Usage: scripts/unlock-fleet-key KEY_DIRECTORY'
+    exit 0
+fi
+if (( $# != 1 )) || [[ -z $1 ]]; then
+    echo 'Usage: scripts/unlock-fleet-key KEY_DIRECTORY' >&2
+    exit 2
+fi
+if [[ ! -t 0 ]]; then
+    echo 'Run this script in a terminal for GPG pinentry.' >&2
+    exit 2
+fi
+
+keys=$(realpath -- "$1")
+if [[ ! -d $keys/fleet-keyring || ! -r $keys/fleet-fingerprint ]]; then
+    echo 'The key directory must contain fleet-keyring/ and fleet-fingerprint.' >&2
+    exit 2
+fi
+GNUPGHOME="$keys/fleet-keyring"
+GPG_TTY=$(tty)
+export GNUPGHOME GPG_TTY
+
+fingerprint=$(< "$keys/fleet-fingerprint")
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+printf 'Hydaelyn fleet signing test\n' > "$work/probe"
+"$(dirname -- "$0")/sign" "$fingerprint" "$work/probe" "$work/probe.sig"
+
+if ! gpg --batch --pinentry-mode error --local-user "${fingerprint^^}!" \
+    --digest-algo SHA384 --detach-sign --output "$work/cached.sig" "$work/probe"; then
+    echo 'The key signed successfully, but gpg-agent did not cache the passphrase.' >&2
+    exit 1
+fi
+
+echo 'Fleet key is ready in gpg-agent. Use the same fleet-keyring for signing.'
