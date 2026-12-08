@@ -18,7 +18,8 @@ Removal of `cloud-guest-utils` saves about 83 MiB in installed packages before t
    Keep the 1 MiB alignment and minimum growth threshold.
    Use `sfdisk -N` to change the partition size with signature wiping disabled.
    Verify that the disk ID, partition identities, and all other partition entries are intact.
-4. If the kernel reports a different partition size, run `partx --update` for the state partition.
+4. If the kernel reports a smaller partition size, run `resizepart` for the state partition.
+   This command updates the size in place and keeps the device present during boot.
    Verify that the kernel reports the new size before the service exits.
    On a retry, compare the kernel size with the GPT size.
    If the kernel size is smaller, update it.

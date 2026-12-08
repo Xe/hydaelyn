@@ -228,9 +228,12 @@ fn grow_state() -> Result<()> {
         expected_bytes,
         || blockdev("--getsize64", &partition),
         || {
-            run(Command::new("partx")
-                .args(["--update", "--nr", &number.to_string()])
-                .arg(&disk))?;
+            // Keep the device present so systemd retains the /var mount job.
+            // resizepart takes the length in 512-byte sectors on every disk.
+            run(Command::new("resizepart")
+                .arg(&disk)
+                .arg(number.to_string())
+                .arg((expected_bytes / 512).to_string()))?;
             Ok(())
         },
     )?;
