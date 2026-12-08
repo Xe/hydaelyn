@@ -111,6 +111,10 @@ On first boot, sysupdate verifies the manifest with the fleet key from the
 base image. Hydaelyn activates the confext and makes its accounts and SSH
 keys available. The URL and active confext persist across reboots.
 
+On EC2 and Vultr, supply the same YAML as instance user data.
+If a NoCloud drive is attached, Hydaelyn reads the drive first.
+[EC2 instructions](aws.md) · [Vultr instructions](vultr.md)
+
 For provisioning errors, run
 `sudo journalctl -b -u hydaelyn-provision.service` from the VM console.
 

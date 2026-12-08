@@ -62,23 +62,37 @@ pub fn resolve(user: &str, vendor: &str, metadata: &str) -> Result<Config> {
             .hostname
     };
 
-    let hostname = user.hostname.or(vendor.hostname).or(hostname);
-    if let Some(hostname) = &hostname
-        && !valid_hostname(hostname)
-    {
-        return Err("Invalid hostname in CIDATA.".into());
-    }
-    let fleet_url = user.fleet_url.or(vendor.fleet_url);
-    let fleet_url = fleet_url
-        .as_deref()
-        .map(validate_url)
-        .transpose()?
-        .map(str::to_owned);
+    validate(Config {
+        hostname: user.hostname.or(vendor.hostname).or(hostname),
+        fleet_url: user.fleet_url.or(vendor.fleet_url),
+    })
+}
 
-    Ok(Config {
+pub fn resolve_cloud(
+    user: &str,
+    metadata_hostname: impl FnOnce() -> Result<Option<String>>,
+) -> Result<Config> {
+    let mut config = parse_config(user).map_err(|error| format!("user-data: {error}"))?;
+    if config.hostname.is_none() {
+        config.hostname = metadata_hostname()?;
+    }
+    validate(config)
+}
+
+fn validate(config: Config) -> Result<Config> {
+    let Config {
         hostname,
         fleet_url,
-    })
+    } = &config;
+    if let Some(hostname) = hostname
+        && !valid_hostname(hostname)
+    {
+        return Err("Invalid provisioning hostname.".into());
+    }
+    if let Some(url) = fleet_url {
+        validate_url(url)?;
+    }
+    Ok(config)
 }
 
 fn parse_yaml<T: DeserializeOwned>(input: &str) -> std::result::Result<T, serde_saphyr::Error> {
@@ -165,11 +179,11 @@ fn parse_cloud_config(input: &str) -> Result<Config> {
     })
 }
 
-fn validate_url(url: &str) -> Result<&str> {
+fn validate_url(url: &str) -> Result<()> {
     if !FLEET_URL.is_match(url.strip_suffix('/').unwrap_or(url)) {
         return Err("Use a single HTTPS fleet URL ending in the fleet name.".into());
     }
-    Ok(url)
+    Ok(())
 }
 
 fn valid_hostname(hostname: &str) -> bool {

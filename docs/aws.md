@@ -1,16 +1,12 @@
 # Boot Hydaelyn on AWS
 
-These instructions apply to older images that included cloud-init. Images
-with the Rust provisioner cannot enroll a fresh instance from EC2 user data.
-
 Import the Hydaelyn disk into Amazon EBS. Register a UEFI AMI from the
-snapshot. On first boot, cloud-init reads EC2 user data and Hydaelyn enrolls
-in your fleet.
+snapshot. On first boot, the Hydaelyn provisioner reads EC2 user data through
+IMDSv2 and enrolls the instance in your fleet.
 
 ## Prepare the disk and user data
 
-Use an x86-64 image that includes the `Ec2` cloud-init datasource.
-Use the disk URL for that specific release.
+Use an x86-64 image with EC2 support in `hydaelyn-provision`.
 
 Publish a signed fleet bundle at an HTTPS URL that the instance can reach.
 Make sure that the base image trusts the fleet signing key.
@@ -30,16 +26,13 @@ qemu-img info "$raw"
 
 Save this file as `aws-user-data.yaml`. Replace the hostname and fleet URL.
 The fleet bundle supplies the login accounts and SSH keys.
+If you omit the hostname, Hydaelyn uses the EC2 private hostname.
+Existing snippets with `#cloud-config` on the first line also work.
 
 ```yaml
-#cloud-config
+version: 1
 hostname: hydaelyn-ec2-01
-write_files:
-  - path: /var/lib/hydaelyn/fleet-seed-url
-    owner: root:root
-    permissions: '0600'
-    content: |
-      https://fleet.example.com/fleets/example
+fleet_url: https://fleet.example.com/fleets/example
 ```
 
 ## Import the disk into EBS
@@ -128,14 +121,13 @@ fleet account.
 
 ```sh
 ssh operator@INSTANCE_IP
-sudo cloud-init status --long
+sudo journalctl -b -u hydaelyn-provision.service
 sudo journalctl -b -u hydaelyn-fleet-update.service
 findmnt /var
 ```
 
-Make sure that cloud-init reports an EC2 datasource. If SSH fails, read the
-instance system log in EC2. If the kernel cannot find the boot disk, make
-sure that the unified kernel image includes the NVMe driver. If cloud-init
-cannot read user data, make sure that the instance metadata endpoint is
-enabled.
+Check that the provisioning log reports EC2. If SSH fails, read the instance
+system log in EC2. If the kernel cannot find the boot disk, check that the
+unified kernel image includes the NVMe driver. If the provisioner cannot
+read user data, check that the IPv4 metadata endpoint is enabled.
 [AWS instance console output](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-console.html)
