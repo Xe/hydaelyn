@@ -10,11 +10,13 @@ if [[ $WITH_TESTS == 1 ]]; then
     cargo test --locked --workspace --target "$target"
 fi
 cargo build --release --locked --workspace --target "$target"
-binary="$CARGO_TARGET_DIR/$target/release/hydaelyn-provision"
-segments=$(LC_ALL=C readelf --program-headers --wide "$binary")
-dynamic=$(LC_ALL=C readelf --dynamic --wide "$binary")
-if [[ $segments == *INTERP* || $dynamic == *'(NEEDED)'* ]]; then
-    echo "hydaelyn-provision must be statically linked." >&2
-    exit 1
-fi
-install -Dm0755 "$binary" "$DESTDIR/usr/libexec/hydaelyn-provision"
+for name in hydaelyn-provision hydaelyn-grow-state; do
+    binary="$CARGO_TARGET_DIR/$target/release/$name"
+    segments=$(LC_ALL=C readelf --program-headers --wide "$binary")
+    dynamic=$(LC_ALL=C readelf --dynamic --wide "$binary")
+    if [[ $segments == *INTERP* || $dynamic == *'(NEEDED)'* ]]; then
+        echo "$name must be statically linked." >&2
+        exit 1
+    fi
+    install -Dm0755 "$binary" "$DESTDIR/usr/libexec/$name"
+done
