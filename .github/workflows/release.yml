@@ -15,8 +15,9 @@ on:
         options:
           - full
           - k3s
+          - tailscale
       version:
-        description: Override the UTC CalVer for a K3s-only release
+        description: Override the UTC CalVer for an extension-only release
         required: false
         type: string
 
@@ -72,6 +73,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smoke-tailscale
+          path: mkosi.work/smoke/tailscale/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   smoke:
     needs: smoke-fixtures
@@ -104,6 +112,11 @@ jobs:
         with:
           name: smoke-k3s
           path: mkosi.work/smoke/k3s
+      - uses: actions/download-artifact@v4
+        if: matrix.scenario == 'k3s'
+        with:
+          name: smoke-tailscale
+          path: mkosi.work/smoke/tailscale
       - name: Run ${{ matrix.scenario }} smoke test
         env:
           SMOKE_SCENARIO: ${{ matrix.scenario }}
@@ -121,6 +134,7 @@ jobs:
       RELEASE_PUBLIC_KEY: ${{ vars.HYDAELYN_RELEASE_PUBLIC_KEY }}
       FLEET_PUBLIC_KEY: ${{ vars.HYDAELYN_FLEET_PUBLIC_KEY }}
       HYDAELYN_VERSION: ${{ inputs.version || vars.HYDAELYN_VERSION }}
+      COMPONENT: ${{ inputs.components || 'full' }}
       BUILD_BASE: ${{ github.event_name == 'push' || inputs.components == 'full' }}
     steps:
       - uses: actions/checkout@v4
@@ -142,7 +156,7 @@ jobs:
           HYDAELYN_VERSION: ${{ steps.version.outputs.version }}
         run: |
           docker run --rm --privileged -v "$GITHUB_WORKSPACE:/src" -w /src \
-            -e BUILD_BASE -e PUBLIC_ORIGIN -e PUBLISH_PREFIX -e RELEASE_PUBLIC_KEY \
+            -e COMPONENT -e BUILD_BASE -e PUBLIC_ORIGIN -e PUBLISH_PREFIX -e RELEASE_PUBLIC_KEY \
             -e FLEET_PUBLIC_KEY -e HYDAELYN_VERSION hydaelyn-builder bash -euo pipefail -c '
               if [[ $BUILD_BASE == true ]]; then
                 export GNUPGHOME=$(mktemp -d)
@@ -154,7 +168,8 @@ jobs:
                 scripts/build "${PUBLIC_ORIGIN%/}/${PUBLISH_PREFIX%/}" \
                   "$GNUPGHOME/release.gpg" "$GNUPGHOME/fleet.gpg"
               fi
-              scripts/build-k3s
+              if [[ $COMPONENT != tailscale ]]; then scripts/build-k3s; fi
+              if [[ $COMPONENT != k3s ]]; then scripts/build-tailscale; fi
             '
       - uses: actions/upload-artifact@v4
         with:

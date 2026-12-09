@@ -113,11 +113,14 @@ sign_base() {
 sign_base "$candidate" "$fixtures/candidate"
 sign_base "$failed" "$fixtures/failed"
 if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
-    scripts/build-k3s "$candidate"
-    mv "$HYDAELYN_OUTPUT_DIR/$candidate/k3s" "$fixtures/k3s"
-    fsck.erofs "$fixtures/k3s/k3s_$candidate.raw"
-    (cd "$fixtures/k3s" && sha256sum -b -- *.raw) > "$fixtures/k3s/SHA256SUMS"
-    scripts/sign "$signer" "$fixtures/k3s/SHA256SUMS" "$fixtures/k3s/SHA256SUMS.gpg"
+    for component in k3s tailscale; do
+        "scripts/build-$component" "$candidate"
+        directory=$fixtures/$component
+        mv "$HYDAELYN_OUTPUT_DIR/$candidate/$component" "$directory"
+        fsck.erofs "$directory/${component}_$candidate.raw"
+        (cd "$directory" && sha256sum -b -- *.raw) > "$directory/SHA256SUMS"
+        scripts/sign "$signer" "$directory/SHA256SUMS" "$directory/SHA256SUMS.gpg"
+    done
 fi
 
 make_bundle() {

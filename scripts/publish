@@ -50,7 +50,7 @@ publish_component() {
     local -a files=("$@")
     local previous="$temp/$component.previous" head current_url status file name
     local object_pattern='^hydaelyn_(v[0-9.]+)\.efi$'
-    if [[ $component == k3s ]]; then object_pattern='^k3s_(v[0-9.]+)\.raw$'; fi
+    if [[ $component != base ]]; then object_pattern="^${component}"'_(v[0-9.]+)\.raw$'; fi
     current_url="$public/$component"
     status=$(curl --retry 5 --silent --show-error --output "$previous" --write-out '%{http_code}' \
         -H 'Cache-Control: no-cache' "$current_url/SHA256SUMS")
@@ -109,13 +109,15 @@ if [[ -d $dist/base ]]; then
     curl -fsS "$public/install/$install_image.SHA256SUMS.gpg" -o "$temp/install.sig"
     gpg --batch --verify "$temp/install.sig" "$temp/$install_image.SHA256SUMS"
     publish_component base "$dist/base" "${roots[0]##*/}" "${hashes[0]##*/}" "hydaelyn_$version.efi"
-elif [[ ! -f $dist/k3s/k3s_$version.raw ]]; then
+elif [[ ! -f $dist/k3s/k3s_$version.raw && ! -f $dist/tailscale/tailscale_$version.raw ]]; then
     echo "No release artifacts found for $version." >&2
     exit 1
 fi
-if [[ -f $dist/k3s/k3s_$version.raw ]]; then
-    publish_component k3s "$dist/k3s" "k3s_$version.raw"
-fi
+for component in k3s tailscale; do
+    if [[ -f $dist/$component/${component}_$version.raw ]]; then
+        publish_component "$component" "$dist/$component" "${component}_$version.raw"
+    fi
+done
 
 if [[ -d $dist/base ]]; then
     install_url="$public/install/$install_image"

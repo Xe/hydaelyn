@@ -59,7 +59,7 @@ trap 'rc=$?; cleanup' EXIT
 install -m 0600 "$common/admin" "$admin"
 install -m 0600 "$common/rotated" "$rotated"
 mkdir -p "$work/www/base" "$work/www/fleets/test"
-if "$check_k3s"; then cp -r "$fixtures/k3s" "$work/www/"; fi
+if "$check_k3s"; then cp -r "$fixtures/k3s" "$fixtures/tailscale" "$work/www/"; fi
 publish_fleet() {
     local directory=$1
     local origin=$work/www/fleets/test
@@ -314,6 +314,10 @@ cluster_ready() {
     return 1
 }
 if "$check_k3s"; then
+    ssh_node 1 "$rotated" 'doas /usr/lib/systemd/systemd-sysupdate --component=tailscale update &&
+        doas ln -s /var/lib/hydaelyn/tailscale-staged/current /var/lib/extensions/tailscale.raw &&
+        doas systemd-sysext refresh && doas systemctl daemon-reload &&
+        doas systemctl start tailscaled && tailscale version'
     cat > "$work/server.yaml" <<'YAML'
 node-ip: 192.168.77.1
 node-name: server
@@ -413,6 +417,7 @@ if "$check_rollback" || "$check_k3s"; then
         reboot_node 2 "$admin"
         [[ $(guest_version 2 "$admin") == "$candidate" ]]
         cluster_ready
+        ssh_node 1 "$rotated" "systemctl is-active tailscaled && tailscale version"
     fi
     if "$check_rollback"; then
         # Boot the previous, still-installed image to check independent fleet state.
