@@ -10,7 +10,7 @@ Use an x86-64 image with Vultr support in `hydaelyn-provision`.
 
 Publish a signed fleet bundle at an HTTPS URL that the instance can reach.
 Make sure that the base image trusts the fleet signing key.
-[Publish a fleet bundle](fleet-enrollment.md#enroll-with-a-nocloud-drive)
+[Publish a fleet bundle](../fleet/enrollment.md#enroll-with-a-nocloud-drive)
 
 For a published development image, download the release metadata once.
 Use its URLs to get the matching disk and checksum file.

@@ -53,11 +53,12 @@ successfully stages a new base update. Each VM follows its own update timer.
 
 `extensions` accepts `["tailscale"]`, `["k3s"]`, or both names. It defaults to
 an empty list. Nodes install the selected extensions from the signed release feed.
+
 Tailscale starts automatically. Run `doas tailscale up` on each new node to
 join your tailnet. Nodes need a base image with the Tailscale fleet installer.
 K3s also requires a role configuration. Removing a name from the list leaves
-the installed extension in place. See [Tailscale updates](extensions/tailscale.md) and
-[K3s configuration and updates](extensions/k3s.md).
+the installed extension in place. See [Tailscale updates](../extensions/tailscale.md) and
+[K3s configuration and updates](../extensions/k3s.md).
 
 ### Build and sign the fleet bundle
 
@@ -68,9 +69,9 @@ scripts/build-fleet example users.json "$FLEET_FINGERPRINT" enrollment
 ```
 
 Use the fleet signing key whose public key is in the base image.
-If you use a separate fleet keyring, follow the [fleet signing example](build-and-release.md#generate-production-keys).
+If you use a separate fleet keyring, follow the [fleet signing example](../build-and-release.md#generate-production-keys).
 
-To run this build from a Yeetfile, see [Build a fleet image with Yeet](fleet-image-with-yeet.md).
+To run this build from a Yeetfile, see [Build a fleet image with Yeet](publishing.md).
 
 ### Enroll with a NoCloud drive
 
@@ -114,8 +115,8 @@ base image. Hydaelyn activates the confext and makes its accounts and SSH
 keys available. The URL and active confext persist across reboots.
 
 On EC2 and Vultr, supply the same YAML as instance user data.
-If a NoCloud drive is attached, Hydaelyn reads the drive first.
-[EC2 instructions](aws.md) · [Vultr instructions](vultr.md)
+If you attach a NoCloud drive, Hydaelyn reads the drive first.
+[EC2 instructions](../deploy/aws.md) · [Vultr instructions](../deploy/vultr.md)
 
 For provisioning errors, run
 `doas journalctl -b -u hydaelyn-provision.service` from the VM console.

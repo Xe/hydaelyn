@@ -10,7 +10,7 @@ Use an x86-64 image with EC2 support in `hydaelyn-provision`.
 
 Publish a signed fleet bundle at an HTTPS URL that the instance can reach.
 Make sure that the base image trusts the fleet signing key.
-[Publish a fleet bundle](fleet-enrollment.md#enroll-with-a-nocloud-drive)
+[Publish a fleet bundle](../fleet/enrollment.md#enroll-with-a-nocloud-drive)
 
 Replace the version and path with the values for your image. The example
 uses the path of a local build from the root of the checkout.
@@ -129,5 +129,5 @@ findmnt /var
 Check that the provisioning log reports EC2. If SSH fails, read the instance
 system log in EC2. If the kernel cannot find the boot disk, check that the
 unified kernel image includes the NVMe driver. If the provisioner cannot
-read user data, check that the IPv4 metadata endpoint is enabled.
+read user data, check that the instance settings enable the IPv4 metadata endpoint.
 [AWS instance console output](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-console.html)

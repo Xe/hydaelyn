@@ -7,11 +7,11 @@ failed candidate boots. The firmware boot menu also lets you select the
 previous entry manually.
 
 To reboot automatically after staging a new update, set `automatic_reboots`
-in the signed [fleet configuration](fleet-enrollment.md#set-reboot-and-extension-policy).
+in the signed [fleet configuration](fleet/enrollment.md#set-reboot-and-extension-policy).
 
-Keep access to the VM console. If no SSH key works, restore access through
-the hypervisor with the correct signed enrollment media and a recovery
-environment that can mount the VM state disk. The state stores the active
+Keep access to the VM console. If no SSH key works, boot a recovery environment through the hypervisor.
+Use one that can mount the VM state disk. Restore access with the correct
+signed enrollment media. The state stores the active
 fleet, so a base rollback preserves the current fleet policy.
 
 Hydaelyn boots with kernel integrity lockdown. It disables debugfs, kexec,

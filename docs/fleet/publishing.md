@@ -15,7 +15,7 @@ The command uses the local `tigris` AWS profile by default. To select another
 profile, set `AWS_PROFILE`. The live Xe channel is
 `https://hydaelyn.xeiaso.net/fleet/xe`.
 
-The command prompts to unlock the fleet key in `$HOME/tmp/hydaelyn`.
+The command prompts for the passphrase for the fleet key in `$HOME/tmp/hydaelyn`.
 Set `HYDAELYN_FLEET_KEYS` to use another key directory. The command builds
 a UTC CalVer release, publishes it to the existing Xe channel, and checks
 the public signature and image checksum. The enrollment disk stays in
@@ -37,7 +37,7 @@ GOBIN="$(go env GOPATH)/bin" go install github.com/TecharoHQ/yeet/cmd/yeet@v0.13
 export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
-If you need a new fleet key, follow the [production key setup](build-and-release.md#generate-production-keys). Your VMs need a base image that includes its public key.
+If you need a new fleet key, follow the [production key setup](../build-and-release.md#generate-production-keys). Your VMs need a base image that includes its public key.
 
 ## Set the fleet accounts
 
@@ -129,9 +129,9 @@ Configure AWS CLI credentials with permission to write to `xe-hydaelyn`. If you 
 ```
 
 Use `https://hydaelyn.xeiaso.net/img/devel/fleets/example` as `fleet_url` in the VM's NoCloud `user-data`.
-[NoCloud example](fleet-enrollment.md#enroll-with-a-nocloud-drive)
+[NoCloud example](enrollment.md#enroll-with-a-nocloud-drive)
 
-For offline enrollment, attach `enroll.img` as described in the [local disk instructions](fleet-enrollment.md#enroll-with-a-local-disk).
+For offline enrollment, attach `enroll.img` as described in the [local disk instructions](enrollment.md#enroll-with-a-local-disk).
 
 ## Update an existing fleet
 

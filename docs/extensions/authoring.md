@@ -84,7 +84,7 @@ done
 
 The directory name supplies the value for `--component`. Hydaelyn's `scripts/build` replaces `@UPDATE_URL@` with the HTTPS channel root. Sysupdate uses `@v` to extract the release version from each filename. After a successful download, sysupdate sets `current` to the new image and retains up to two versions.
 
-Build and deploy the base image with these definitions. Supply the public release keyring that trusts your extension signer. The base image installs this keyring at `/usr/lib/systemd/import-pubring.pgp`. See [Build and release Hydaelyn](build-and-release.md).
+Build and deploy the base image with these definitions. Supply the public release keyring that trusts your extension signer. The base image installs this keyring at `/usr/lib/systemd/import-pubring.pgp`. See [Build and release Hydaelyn](../build-and-release.md).
 
 ### Add a public signing key
 
@@ -145,7 +145,7 @@ https://updates.example.org/stable/site-tools/SHA256SUMS.gpg
 https://updates.example.org/stable/site-tools/SHA256SUMS
 ```
 
-Use your generated version in the filename. Upload the image first, then the signature, then the manifest. Keep versioned images immutable. Configure the server to revalidate the manifest and signature on each request. For automated releases, add your component to the build workflow and the component list in [scripts/publish](../scripts/publish).
+Use your generated version in the filename. Upload the image first, then the signature, then the manifest. Keep versioned images immutable. Configure the server to revalidate the manifest and signature on each request. For automated releases, add your component to the build workflow and the component list in [scripts/publish](../../scripts/publish).
 
 ## Install and check the extensions
 

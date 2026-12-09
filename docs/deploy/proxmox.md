@@ -67,7 +67,7 @@ qm start "$vmid"
 To use the Proxmox VM name, remove `hostname` from the native snippet.
 Pass the snippet as `cicustom vendor=...` and let Proxmox generate `user-data`.
 Existing snippets with `#cloud-config` on the first line also work.
-[NoCloud input formats](fleet-enrollment.md#enroll-with-a-nocloud-drive)
+[NoCloud input formats](../fleet/enrollment.md#enroll-with-a-nocloud-drive)
 
 ## Connect over SSH
 
