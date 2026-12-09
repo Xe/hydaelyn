@@ -12,12 +12,28 @@ Publish a signed fleet bundle at an HTTPS URL that the instance can reach.
 Make sure that the base image trusts the fleet signing key.
 [Publish a fleet bundle](fleet-enrollment.md#enroll-with-a-nocloud-drive)
 
-Replace the version and path with the values for your image. The example
-uses the path of a local build from the root of the checkout.
+For a published development image, download the release metadata once.
+Use its URLs to get the matching disk and checksum file.
+
+```sh
+curl -fsS https://hydaelyn.xeiaso.net/img/devel/version.json -o version.json
+version=$(jq -er .version version.json)
+qcow2="hydaelyn_$version.qcow2"
+curl -fL "$(jq -er .image_url version.json)" -o "$qcow2"
+curl -fL "$(jq -er .checksums_url version.json)" -o "$qcow2.SHA256SUMS"
+sha256sum -c "$qcow2.SHA256SUMS"
+```
+
+For a local build, set these variables from the repository root.
 
 ```sh
 version=REPLACE_WITH_IMAGE_VERSION
 qcow2="dist/$version/install/hydaelyn_$version.qcow2"
+```
+
+Convert the selected image to a raw disk.
+
+```sh
 raw="hydaelyn_$version.raw"
 
 qemu-img convert -f qcow2 -O raw "$qcow2" "$raw"
@@ -69,6 +85,38 @@ values available in your account. Use a firewall group that permits inbound
 TCP 22 from your SSH client.
 [Vultr snapshot deployment](https://docs.vultr.com/how-to-take-a-snapshot-and-redeploy-a-vultr-compute-instance)
 
+Toronto uses region ID `yto`. Check current capacity and plan specifications.
+
+```sh
+vultr-cli regions availability yto
+vultr-cli plans list
+```
+
+For example, release `v2026.12.08.1726` has a 20.6 GiB virtual disk.
+The Toronto plan `vc2-1c-1gb` has a 25 GB disk and fits that release.
+Allow for the full virtual size when you upload the raw disk to object storage.
+
+If you need a new firewall group, create one for this instance.
+Use the public IPv4 address of your SSH client for the rule.
+
+```sh
+vultr-cli firewall group create --description hydaelyn-toronto-ssh
+firewall_group=REPLACE_WITH_RETURNED_GROUP_ID
+client_ipv4=REPLACE_WITH_CLIENT_IPV4
+vultr-cli firewall rule create "$firewall_group" --ip-type v4 \
+  --protocol tcp --port 22 --subnet "$client_ipv4" --size 32
+```
+
+For public SSH over both address families, use these rules instead.
+Add `--ipv6` to the instance creation command to request an IPv6 address.
+
+```sh
+vultr-cli firewall rule create "$firewall_group" --ip-type v4 \
+  --protocol tcp --port 22 --subnet 0.0.0.0 --size 0
+vultr-cli firewall rule create "$firewall_group" --ip-type v6 \
+  --protocol tcp --port 22 --subnet :: --size 0
+```
+
 ```sh
 region=REPLACE_WITH_REGION
 plan=REPLACE_WITH_PLAN
@@ -101,7 +149,12 @@ sudo journalctl -b -u hydaelyn-fleet-update.service
 findmnt /var
 ```
 
-Check that the provisioning log reports Vultr. If SSH fails, open the web
+Vultr can report `active` while the boot disk is still locked.
+Wait for power status `running` and server status `ok`.
+SSH can briefly refuse connections while the guest finishes its first boot.
+
+Check the provisioning log for `Reading provisioning data from Vultr.`
+and `Installed the fleet seed URL from Vultr.` If SSH fails, open the web
 console for the instance. If the firmware cannot find the boot disk, check
 that you imported the snapshot with `--uefi`. If the provisioner cannot
 read user data, check that the guest can reach `169.254.169.254`.
