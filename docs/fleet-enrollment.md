@@ -51,11 +51,13 @@ full OpenSSH public key.
 `automatic_reboots` defaults to `false`. With `true`, the VM reboots after it
 successfully stages a new base update. Each VM follows its own update timer.
 
-`extensions` defaults to an empty list. Use `["k3s"]` to install K3s on fleet
-nodes that have a K3s role configuration. The fleet installs K3s from the
-signed release feed. K3s upgrades still use the node-by-node procedure. An
-empty list disables automatic installation and leaves installed K3s in place.
-[Prepare the K3s role and agent token](k3s.md)
+`extensions` accepts `["tailscale"]`, `["k3s"]`, or both names. It defaults to
+an empty list. Nodes install the selected extensions from the signed release feed.
+Tailscale starts automatically. Run `doas tailscale up` on each new node to
+join your tailnet. Nodes need a base image with the Tailscale fleet installer.
+K3s also requires a role configuration. Removing a name from the list leaves
+the installed extension in place. See [Tailscale updates](extensions/tailscale.md) and
+[K3s configuration and updates](extensions/k3s.md).
 
 ### Build and sign the fleet bundle
 

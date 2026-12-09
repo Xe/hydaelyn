@@ -22,7 +22,7 @@ configuration. Install each node's role configuration first. On agents,
 install the join token before you start the fleet extension service. If the
 role configuration arrives after fleet enrollment, run
 `doas systemctl start hydaelyn-fleet-extensions.service`.
-[Fleet extension policy](fleet-enrollment.md#set-reboot-and-extension-policy)
+[Fleet extension policy](../fleet-enrollment.md#set-reboot-and-extension-policy)
 
 The server stores its generated token in `/var/lib/rancher/k3s/server`.
 The server writes its admin kubeconfig to `/var/lib/rancher/k3s/k3s.yaml`.
