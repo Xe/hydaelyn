@@ -9,7 +9,7 @@ Operators decide when to reboot.
 
 The base includes systemd, coreutils, Bash, CA certificates, OpenSSH, and the
 Arch LTS kernel. Dracut builds the initramfs. Systemd-networkd configures DHCP.
-The image includes sudo for fleet administrators and the tools that sysupdate
+The image includes doas for fleet administrators and the tools that sysupdate
 uses to fetch and verify releases.
 
 ## Build and version
@@ -52,7 +52,7 @@ systemd-boot selects the previous good release.
   and GIDs, admin group membership, and SSH public keys in `/etc/userdb`.
   Keep home directories and the VM's generated host key under `/var`.
 - Enroll from read-only provisioning media. Use key-only SSH for named users
-  and group-scoped sudo for admins. Push signed replacement bundles over SSH.
+  and group-scoped doas for admins. Push signed replacement bundles over SSH.
   Check the bundle's signature, fleet name, and version before activation.
 - Keep fleet policy on the shared state partition. An OS rollback preserves the
   current policy and leaves revoked keys revoked.
@@ -68,7 +68,7 @@ systemd-boot selects the previous good release.
 
 - Boot two clones and check EROFS, native zstd, dm-verity, and writable state.
   Check that their machine IDs and SSH host keys differ.
-- Test named SSH access, sudo, key rotation, and revocation across OS rollback.
+- Test named SSH access, doas, key rotation, and revocation across OS rollback.
 - Stage same-day and next-day releases over HTTPS. Reject bad signatures,
   modified payloads, and missing files. Check recovery after partial transfers.
   Activate an update by reboot and force three failed boots to test fallback.

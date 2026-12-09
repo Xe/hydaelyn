@@ -10,7 +10,7 @@ rm -f /etc/ssh/sshd_config.d/20-systemd-userdb.conf
 ln -sfn /dev/null /etc/systemd/system/sshd.service
 sed -i '/^passwd:/ { /\bsystemd\b/! s/$/ systemd/; }
         /^group:/ { /\bsystemd\b/! s/$/ systemd/; }' /etc/nsswitch.conf
-chmod 0440 /etc/sudoers.d/hydaelyn
+chmod 0440 /etc/doas.conf
 update-ca-trust extract
 install -d /boot /var /efi
 install -d "$ARTIFACTDIR/io.mkosi.initrd"

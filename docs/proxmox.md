@@ -77,7 +77,7 @@ to check the guest hostname.
 
 If the VM does not accept SSH, open its serial console with
 `qm terminal "$vmid"`. Check the provisioning log with
-`sudo journalctl -b -u hydaelyn-provision.service`.
+`doas journalctl -b -u hydaelyn-provision.service`.
 [Proxmox NoCloud drive documentation](https://github.com/proxmox/pve-docs/blob/master/qm-cloud-init.adoc)
 
 ## Diagnose a missing IPv4 lease

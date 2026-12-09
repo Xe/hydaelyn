@@ -116,10 +116,10 @@ If a NoCloud drive is attached, Hydaelyn reads the drive first.
 [EC2 instructions](aws.md) · [Vultr instructions](vultr.md)
 
 For provisioning errors, run
-`sudo journalctl -b -u hydaelyn-provision.service` from the VM console.
+`doas journalctl -b -u hydaelyn-provision.service` from the VM console.
 
 Publish a higher CalVer to update the fleet. Hydaelyn checks daily. To check
-immediately, run `sudo systemctl start hydaelyn-fleet-update.service`.
+immediately, run `doas systemctl start hydaelyn-fleet-update.service`.
 
 ### Enroll with a local disk
 
@@ -130,5 +130,5 @@ first successful SSH login.
 
 For a fleet update, copy the new `fleet_*.raw`, `SHA256SUMS`, and
 `SHA256SUMS.gpg` to a directory on the VM. Run
-`sudo hydaelyn-enroll DIRECTORY` from an existing admin session.
+`doas hydaelyn-enroll DIRECTORY` from an existing admin session.
 Test the new key in a second session before you close the first session.
