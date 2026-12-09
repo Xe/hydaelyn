@@ -2,7 +2,7 @@
 
 The Rust binary uses the disk tools that Hydaelyn includes in `util-linux`.
 The binary grows the GPT partition before systemd grows the ext4 filesystem.
-Removal of `cloud-guest-utils` saves about 83 MiB in installed packages before the addition of the binary.
+Removing `cloud-guest-utils` saves about 83 MiB in installed packages. This estimate excludes the new binary.
 
 ## Implementation
 

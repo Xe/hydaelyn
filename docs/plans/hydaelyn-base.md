@@ -28,7 +28,7 @@ uses to fetch and verify releases.
 Use systemd-boot and two GPT root and verity slots. The UKI contains the
 root hash for its matching pair. A shared ext4 partition holds writable
 `/var` across both slots. The firmware UUID supplies the VM machine ID.
-UEFI Secure Boot is deferred.
+This plan defers UEFI Secure Boot.
 
 Publish the root, verity image, and UKI as one sysupdate release. Include
 both partition UUIDs in the artifact names. Sign `SHA256SUMS` with a

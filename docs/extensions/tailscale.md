@@ -19,6 +19,6 @@ command again and reboot. Use a console or an independent SSH connection if
 you need to restart Tailscale during maintenance.
 
 To build the x86-64 extension locally, run `scripts/build-tailscale [VERSION]`.
-The image is written to `dist/VERSION/tailscale/tailscale_VERSION.raw`.
+The script writes the image to `dist/VERSION/tailscale/tailscale_VERSION.raw`.
 Full releases include the extension. Select `tailscale` in the release workflow
 to publish only this component.

@@ -45,7 +45,7 @@ scripts/build https://hydaelyn.xeiaso.net/img/devel \
   "$keys/release.gpg" "$keys/fleet.gpg"
 ```
 
-To unlock the fleet key, run `scripts/unlock-fleet-key` from a terminal.
+Before signing, run `scripts/unlock-fleet-key` from a terminal.
 Enter the passphrase in the GPG pinentry prompt. Then build the fleet image
 with the same keyring while gpg-agent has the passphrase cached.
 
