@@ -109,11 +109,11 @@ if [[ -d $dist/base ]]; then
     curl -fsS "$public/install/$install_image.SHA256SUMS.gpg" -o "$temp/install.sig"
     gpg --batch --verify "$temp/install.sig" "$temp/$install_image.SHA256SUMS"
     publish_component base "$dist/base" "${roots[0]##*/}" "${hashes[0]##*/}" "hydaelyn_$version.efi"
-elif [[ ! -f $dist/k3s/k3s_$version.raw && ! -f $dist/tailscale/tailscale_$version.raw ]]; then
+elif [[ ! -f $dist/k3s/k3s_$version.raw && ! -f $dist/tailscale/tailscale_$version.raw && ! -f $dist/debug/debug_$version.raw ]]; then
     echo "No release artifacts found for $version." >&2
     exit 1
 fi
-for component in k3s tailscale; do
+for component in k3s tailscale debug; do
     if [[ -f $dist/$component/${component}_$version.raw ]]; then
         publish_component "$component" "$dist/$component" "${component}_$version.raw"
     fi

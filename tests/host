@@ -41,3 +41,11 @@ grep -F 'Unified Kernel Images: unsigned' "$work/summary"
 printf 'server: https://192.0.2.1:6443\n' > "$work/agent.yaml"
 scripts/build-k3s-role agent "$work/agent.yaml" "$work/k3s-role.raw"
 fsck.erofs "$work/k3s-role.raw"
+
+HYDAELYN_OUTPUT_DIR="$work" scripts/build-debug v2026.12.06
+fsck.erofs --extract="$work/debug-tree" "$work/v2026.12.06/debug/debug_v2026.12.06.raw"
+for applet in ping traceroute nslookup netstat; do
+    "$work/debug-tree/usr/bin/$applet" --help 2>&1 | grep -F "Usage: $applet "
+done
+"$work/debug-tree/usr/bin/mtr" --version
+[[ -x $work/debug-tree/usr/bin/mtr-packet ]]

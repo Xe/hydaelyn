@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(scripts/version "$@")
+busybox=${DEBUG_BUSYBOX:-/usr/local/libexec/hydaelyn-debug/busybox}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+tree=$work/tree
+mkdir -p "$tree/usr/bin"
+cp -a extensions/debug/usr/. "$tree/usr/"
+install -Dm755 "$busybox" "$tree/usr/lib/hydaelyn-debug/busybox"
+description=$(LC_ALL=C file -b "$tree/usr/lib/hydaelyn-debug/busybox")
+[[ $description == *x86-64* && $description == *statically\ linked* ]] || {
+    echo "Expected a statically linked x86-64 BusyBox, got $description" >&2
+    exit 1
+}
+"$tree/usr/lib/hydaelyn-debug/busybox" --list > "$work/applets"
+for applet in ping traceroute nslookup netstat; do
+    grep -Fxq "$applet" "$work/applets"
+    ln -s ../lib/hydaelyn-debug/busybox "$tree/usr/bin/$applet"
+done
+for tool in mtr mtr-packet; do
+    install -m755 "/usr/bin/$tool" "$tree/usr/bin/$tool"
+done
+dest="${HYDAELYN_OUTPUT_DIR:-dist}/$version/debug"
+mkdir -p "$dest"
+timestamp=$(date -u --date="${version:1:4}-${version:6:2}-${version:9:2}" +%s)
+mkfs.erofs -d0 -zzstd --workers=2 -T "$timestamp" --all-root "$dest/debug_$version.raw" "$tree"

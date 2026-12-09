@@ -1,0 +1,12 @@
+[Source]
+Type=url-file
+Path=@UPDATE_URL@/debug
+MatchPattern=debug_@v.raw
+
+[Target]
+Type=regular-file
+Path=/var/lib/hydaelyn/debug-staged
+MatchPattern=debug_@v.raw
+CurrentSymlink=/var/lib/hydaelyn/debug-staged/current
+InstancesMax=2
+Mode=0644

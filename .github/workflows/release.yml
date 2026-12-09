@@ -16,6 +16,7 @@ on:
           - full
           - k3s
           - tailscale
+          - debug
       version:
         description: Override the UTC CalVer for an extension-only release
         required: false
@@ -168,8 +169,11 @@ jobs:
                 scripts/build "${PUBLIC_ORIGIN%/}/${PUBLISH_PREFIX%/}" \
                   "$GNUPGHOME/release.gpg" "$GNUPGHOME/fleet.gpg"
               fi
-              if [[ $COMPONENT != tailscale ]]; then scripts/build-k3s; fi
-              if [[ $COMPONENT != k3s ]]; then scripts/build-tailscale; fi
+              for component in k3s tailscale debug; do
+                if [[ $COMPONENT == full || $COMPONENT == "$component" ]]; then
+                  "scripts/build-$component"
+                fi
+              done
             '
       - uses: actions/upload-artifact@v4
         with:
