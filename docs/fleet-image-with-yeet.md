@@ -2,6 +2,29 @@
 
 A fleet image is a configuration extension that supplies user accounts and SSH public keys. Yeet runs Hydaelyn's fleet builder and checks its output. The builder produces a zstd EROFS image, a signed sysupdate manifest, and a FAT enrollment disk. [Yeet API](https://tangled.org/techaro.lol/yeet/blob/main/doc/api.md)
 
+## Publish the Xe fleet in one command
+
+Edit `dist/fleets/xe/users.json`. From a terminal with AWS credentials for
+the `xe-hydaelyn` bucket, run:
+
+```sh
+scripts/publish-xe-fleet
+```
+
+The command uses the local `tigris` AWS profile by default. To select another
+profile, set `AWS_PROFILE`. The live Xe channel is
+`https://hydaelyn.xeiaso.net/fleet/xe`.
+
+The command prompts to unlock the fleet key in `$HOME/tmp/hydaelyn`.
+Set `HYDAELYN_FLEET_KEYS` to use another key directory. The command builds
+a UTC CalVer release, publishes it to the existing Xe channel, and checks
+the public signature and image checksum. The enrollment disk stays in
+`dist/fleets/xe/VERSION/`.
+
+To retry an interrupted publication, run `scripts/publish-xe-fleet VERSION`.
+This reuses the signed files for that version. After editing the policy,
+choose a fresh version.
+
 ## Prepare the build
 
 1. Open a shell in the Hydaelyn checkout.

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [[ ${1:-} == --help ]]; then
+    echo 'Usage: scripts/publish-xe-fleet [VERSION]'
+    echo 'Unlock the Xe fleet key, build the signed fleet and publish it to Tigris.'
+    exit 0
+fi
+version=$(scripts/version "$@")
+keys=$(realpath "${HYDAELYN_FLEET_KEYS:-$HOME/tmp/hydaelyn}")
+fleet=dist/fleets/xe
+output=$fleet/$version
+image=fleet_xe_$version.raw
+prefix=fleet/xe
+public=https://hydaelyn.xeiaso.net/$prefix
+export AWS_REGION=auto AWS_PAGER=
+if [[ -z ${AWS_PROFILE:-}${AWS_DEFAULT_PROFILE:-}${AWS_ACCESS_KEY_ID:-}${AWS_WEB_IDENTITY_TOKEN_FILE:-} ]]; then
+    export AWS_PROFILE=tigris
+fi
+work=$(mktemp -d "$fleet/.publish.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+exec 9>"$fleet/.publish.lock"
+flock 9
+
+s3() {
+    local action=$1 file=$2
+    shift 2
+    aws --endpoint-url https://t3.storage.dev s3api "$action" \
+        --bucket xe-hydaelyn --key "$prefix/$file" "$@"
+}
+
+# Read each object and its ETag together so a competing update fails closed.
+signature_etag=$(s3 get-object SHA256SUMS.gpg --query ETag --output text "$work/old.sig")
+manifest_etag=$(s3 get-object SHA256SUMS --query ETag --output text "$work/old.sums")
+previous=$(awk 'NF == 2 && $2 ~ /^\*?fleet_xe_v[0-9.]+\.raw$/ {
+    sub(/^\*?fleet_xe_/, "", $2); sub(/\.raw$/, "", $2); print $2
+}' "$work/old.sums")
+scripts/version "$previous" >/dev/null
+if ! systemd-analyze compare-versions "$version" ge "$previous"; then
+    echo "Xe fleet $previous is newer than $version." >&2
+    exit 1
+fi
+
+if [[ ! -d $output ]]; then
+    scripts/unlock-fleet-key "$keys"
+    GNUPGHOME="$keys/fleet-keyring" scripts/build-fleet xe "$version" "$fleet/users.json" \
+        "$(cat "$keys/fleet-fingerprint")" "$work/build"
+    mv -T "$work/build" "$output"
+fi
+# A retry uses the original signed artifacts, including the original signature.
+gpgv --keyring "$keys/fleet.gpg" "$output/SHA256SUMS.gpg" "$output/SHA256SUMS"
+(cd "$output" && sha256sum --binary "$image") > "$work/expected"
+cmp "$work/expected" "$output/SHA256SUMS"
+fsck.erofs "$output/$image"
+if [[ $previous == "$version" ]]; then
+    cmp "$output/SHA256SUMS" "$work/old.sums"
+fi
+
+if ! s3 put-object "$image" --body "$output/$image" --if-none-match '*' \
+    --cache-control 'public,max-age=31536000,immutable' >/dev/null; then
+    s3 get-object "$image" "$work/existing.raw" >/dev/null
+    cmp "$output/$image" "$work/existing.raw"
+fi
+cache='no-cache,max-age=0,must-revalidate'
+if ! cmp -s "$output/SHA256SUMS.gpg" "$work/old.sig"; then
+    gpgv --keyring "$keys/fleet.gpg" "$work/old.sig" "$work/old.sums"
+    s3 put-object SHA256SUMS.gpg --body "$output/SHA256SUMS.gpg" \
+        --if-match "$signature_etag" --cache-control "$cache" >/dev/null
+fi
+if ! cmp -s "$output/SHA256SUMS" "$work/old.sums"; then
+    s3 put-object SHA256SUMS --body "$output/SHA256SUMS" \
+        --if-match "$manifest_etag" --cache-control "$cache" >/dev/null
+fi
+
+fetch() {
+    curl -fsSL --retry 3 -H 'Cache-Control: no-cache' "$public/$1" -o "$work/$1"
+}
+fetch "$image"
+for attempt in {1..6}; do
+    if fetch SHA256SUMS && fetch SHA256SUMS.gpg &&
+       cmp -s "$output/SHA256SUMS" "$work/SHA256SUMS" &&
+       gpgv --keyring "$keys/fleet.gpg" "$work/SHA256SUMS.gpg" "$work/SHA256SUMS" &&
+       (cd "$work" && sha256sum --check --strict SHA256SUMS); then
+        echo "Published Xe fleet $version at $public"
+        exit 0
+    fi
+    sleep 2
+done
+echo "Public verification failed. Retry with scripts/publish-xe-fleet $version." >&2
+exit 1
