@@ -274,7 +274,11 @@ if "$check_enrollment"; then
     fi
     [[ $(ssh_node 1 "$admin" readlink /var/lib/confexts/fleet.raw) == */fleet_test_v2026.01.01.0000.raw ]]
 fi
-publish_fleet "$common/fleet/rotated"
+if "$check_k3s"; then
+    publish_fleet "$common/fleet/rotated-tailscale"
+else
+    publish_fleet "$common/fleet/rotated"
+fi
 ssh_node 1 "$admin" 'doas systemctl start hydaelyn-fleet-update.service'
 wait_for_ssh 1 "$rotated"
 if ssh_node 1 "$admin" true 2>/dev/null; then
@@ -314,10 +318,9 @@ cluster_ready() {
     return 1
 }
 if "$check_k3s"; then
-    ssh_node 1 "$rotated" 'doas /usr/lib/systemd/systemd-sysupdate --component=tailscale update &&
-        doas ln -s /var/lib/hydaelyn/tailscale-staged/current /var/lib/extensions/tailscale.raw &&
-        doas systemd-sysext refresh && doas systemctl daemon-reload &&
-        doas systemctl start tailscaled && tailscale version'
+    ssh_node 1 "$rotated" 'test -f /etc/hydaelyn/extensions/tailscale &&
+        timeout 180 sh -c "until systemctl is-active --quiet tailscaled; do sleep 1; done" &&
+        tailscale version'
     cat > "$work/server.yaml" <<'YAML'
 node-ip: 192.168.77.1
 node-name: server

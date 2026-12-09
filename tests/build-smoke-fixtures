@@ -136,6 +136,15 @@ PYTHON
 }
 make_bundle v2026.01.01.0000 admin "$common/fleet/initial"
 make_bundle v2026.01.01.0023 rotated "$common/fleet/rotated"
+if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
+    python3 - "$work/users.json" <<'PYTHON' > "$work/tailscale-policy.json"
+import json, sys
+with open(sys.argv[1]) as users:
+    print(json.dumps({"users": json.load(users), "extensions": ["tailscale"]}))
+PYTHON
+    scripts/build-fleet test v2026.01.01.0023 "$work/tailscale-policy.json" "$fleet_signer" "$common/fleet/rotated-tailscale"
+    rm "$common/fleet/rotated-tailscale/enroll.img"
+fi
 rm "$common/fleet/rotated/enroll.img"
 scripts/sign "$signer" "$common/fleet/rotated/SHA256SUMS" "$common/fleet/release-signature.gpg"
 

@@ -35,8 +35,10 @@ def build_fleet(tree, config):
     if type(reboots) is not bool:
         raise ValueError("automatic_reboots must be a boolean")
     extensions = config.get("extensions", [])
-    if extensions not in ([], ["k3s"]):
-        raise ValueError("extensions must be [] or [\"k3s\"]")
+    if not isinstance(extensions, list) or any(name not in ("k3s", "tailscale") for name in extensions):
+        raise ValueError("extensions must be a list of supported names: k3s, tailscale")
+    if len(set(extensions)) != len(extensions):
+        raise ValueError("duplicate fleet extension")
     build_records(tree, config.get("users"))
     if reboots:
         write(tree / "etc/hydaelyn/automatic-reboots", "")

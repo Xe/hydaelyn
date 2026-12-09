@@ -1,0 +1,13 @@
+[Unit]
+Description=Install Tailscale when selected by the fleet
+Wants=network-online.target
+After=network-online.target systemd-sysext.service systemd-confext.service hydaelyn-fleet-bootstrap.service hydaelyn-fleet-extensions.service
+ConditionPathExists=/etc/hydaelyn/extensions/tailscale
+
+[Service]
+Type=oneshot
+TimeoutStartSec=25min
+ExecStart=/usr/libexec/hydaelyn-install-tailscale
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+active=/var/lib/extensions/tailscale.raw
+current=/var/lib/hydaelyn/tailscale-staged/current
+if [[ ! -f $active ]]; then
+    install -d -m 0755 /var/lib/extensions "${current%/*}"
+    /usr/lib/systemd/systemd-sysupdate --component=tailscale update
+    test -f "$current"
+    ln -sfnT "$current" "$active"
+fi
+if [[ ! -f /usr/lib/systemd/system/tailscaled.service ]]; then
+    systemd-sysext refresh
+    systemctl daemon-reload
+fi
+systemctl start tailscaled.service
