@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(scripts/version "$@")
+upstream=$(< extensions/tailscale/version)
+package=tailscale_${upstream}_amd64
+mkdir -p mkosi.work
+work=$(mktemp -d "$PWD/mkosi.work/tailscale.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+if [[ -n ${TAILSCALE_ARCHIVE:-} ]]; then
+    cp "$TAILSCALE_ARCHIVE" "$work/$package.tgz"
+else
+    curl -fsSL --retry 3 "https://pkgs.tailscale.com/stable/$package.tgz" -o "$work/$package.tgz"
+fi
+(cd "$work" && sha256sum --check --strict "$OLDPWD/extensions/tailscale/SHA256SUMS")
+tar -xzf "$work/$package.tgz" -C "$work"
+tree=$work/tree
+mkdir "$tree"
+cp -a extensions/tailscale/usr "$tree/"
+for binary in tailscale tailscaled; do
+    install -Dm755 "$work/$package/$binary" "$tree/usr/bin/$binary"
+done
+units=$tree/usr/lib/systemd/system
+mkdir -p "$units"
+sed -e 's|/usr/sbin/tailscaled|/usr/bin/tailscaled|g' \
+    -e 's|EnvironmentFile=/etc/default/tailscaled|Environment=PORT=41641 FLAGS= TS_DEBUG_FIREWALL_MODE=nftables\nEnvironmentFile=-/etc/default/tailscaled|' \
+    "$work/$package/systemd/tailscaled.service" > "$units/tailscaled.service"
+dest="${HYDAELYN_OUTPUT_DIR:-dist}/$version/tailscale"
+mkdir -p "$dest"
+timestamp=$(date -u --date="${version:1:4}-${version:6:2}-${version:9:2}" +%s)
+image=tailscale_$version.raw
+mkfs.erofs -d0 -zzstd --workers=2 -T "$timestamp" --all-root "$dest/$image" "$tree"

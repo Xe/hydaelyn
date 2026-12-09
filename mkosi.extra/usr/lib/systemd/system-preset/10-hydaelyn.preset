@@ -9,6 +9,7 @@ enable hydaelyn-fleet-update.timer
 enable hydaelyn-provision.service
 enable hydaelyn-sshd.service
 enable hydaelyn-k3s-on-boot.service
+enable hydaelyn-tailscale-on-boot.service
 enable hydaelyn-boot-health.service
 enable systemd-bless-boot.service
 enable hydaelyn-update.timer

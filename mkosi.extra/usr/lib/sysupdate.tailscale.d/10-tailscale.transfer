@@ -1,0 +1,12 @@
+[Source]
+Type=url-file
+Path=@UPDATE_URL@/tailscale
+MatchPattern=tailscale_@v.raw
+
+[Target]
+Type=regular-file
+Path=/var/lib/hydaelyn/tailscale-staged
+MatchPattern=tailscale_@v.raw
+CurrentSymlink=/var/lib/hydaelyn/tailscale-staged/current
+InstancesMax=2
+Mode=0644

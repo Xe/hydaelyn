@@ -1,0 +1,12 @@
+[Unit]
+Description=Start the installed Tailscale extension
+After=systemd-sysext.service systemd-confext.service
+ConditionPathExists=/usr/lib/systemd/system/tailscaled.service
+
+[Service]
+Type=oneshot
+# The initial boot transaction predates the units supplied by a sysext.
+ExecStart=/usr/bin/systemctl --no-block start tailscaled.service
+
+[Install]
+WantedBy=multi-user.target
