@@ -118,8 +118,8 @@ For component-specific trust, distribute `extension-public.gpg` to the node thro
 Install it in a root-owned directory and select it for each sysupdate invocation:
 
 ```sh
-doas install -D -m 0644 extension-public.gpg /var/lib/hydaelyn/keyrings/site-tools.gpg
-doas env SYSTEMD_OPENPGP_KEYRING=/var/lib/hydaelyn/keyrings/site-tools.gpg \
+run0 install -D -m 0644 extension-public.gpg /var/lib/hydaelyn/keyrings/site-tools.gpg
+run0 env SYSTEMD_OPENPGP_KEYRING=/var/lib/hydaelyn/keyrings/site-tools.gpg \
     /usr/lib/systemd/systemd-sysupdate --component=site-tools update
 ```
 
@@ -153,20 +153,20 @@ On a node running the new base image, download each component. The `list` comman
 
 ```sh
 for component in site-tools site-config; do
-    doas mkdir -p "/var/lib/hydaelyn/$component-staged"
-    doas /usr/lib/systemd/systemd-sysupdate --component="$component" list
-    doas /usr/lib/systemd/systemd-sysupdate --component="$component" update
+    run0 mkdir -p "/var/lib/hydaelyn/$component-staged"
+    run0 /usr/lib/systemd/systemd-sysupdate --component="$component" list
+    run0 /usr/lib/systemd/systemd-sysupdate --component="$component" update
 done
 ```
 
 Link each staged image into its discovery directory. Refresh both extensions and run the command.
 
 ```sh
-doas mkdir -p /var/lib/extensions /var/lib/confexts
-doas ln -sfn /var/lib/hydaelyn/site-tools-staged/current /var/lib/extensions/site-tools.raw
-doas ln -sfn /var/lib/hydaelyn/site-config-staged/current /var/lib/confexts/site-config.raw
-doas systemd-confext refresh
-doas systemd-sysext refresh
+run0 mkdir -p /var/lib/extensions /var/lib/confexts
+run0 ln -sfn /var/lib/hydaelyn/site-tools-staged/current /var/lib/extensions/site-tools.raw
+run0 ln -sfn /var/lib/hydaelyn/site-config-staged/current /var/lib/confexts/site-config.raw
+run0 systemd-confext refresh
+run0 systemd-sysext refresh
 systemd-confext status
 systemd-sysext status
 site-hello
@@ -181,9 +181,9 @@ For each update, build and sign a new version. Publish it to the same component 
 To remove the example confext, remove its discovery link and refresh the configuration. The program then uses its default greeting.
 
 ```sh
-doas rm /var/lib/confexts/site-config.raw
-doas systemd-confext refresh
+run0 rm /var/lib/confexts/site-config.raw
+run0 systemd-confext refresh
 site-hello
 ```
 
-To remove the sysext, remove `/var/lib/extensions/site-tools.raw` and run `doas systemd-sysext refresh`.
+To remove the sysext, remove `/var/lib/extensions/site-tools.raw` and run `run0 systemd-sysext refresh`.

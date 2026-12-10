@@ -121,8 +121,8 @@ fleet account.
 
 ```sh
 ssh operator@INSTANCE_IP
-doas journalctl -b -u hydaelyn-provision.service
-doas journalctl -b -u hydaelyn-fleet-update.service
+run0 journalctl -b -u hydaelyn-provision.service
+run0 journalctl -b -u hydaelyn-fleet-update.service
 findmnt /var
 ```
 
