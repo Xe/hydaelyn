@@ -5,12 +5,12 @@ The optional `debug` system extension supplies `mtr` for per-hop latency and pac
 On a node with the debug transfer definition, install the published extension:
 
 ```sh
-doas /usr/lib/systemd/systemd-sysupdate --component=debug update
-doas mkdir -p /var/lib/extensions
-doas ln -sfn /var/lib/hydaelyn/debug-staged/current /var/lib/extensions/debug.raw
-doas systemd-sysext refresh
-doas ping -c 1 127.0.0.1
-doas mtr --report --report-cycles 3 --no-dns 127.0.0.1
+run0 /usr/lib/systemd/systemd-sysupdate --component=debug update
+run0 mkdir -p /var/lib/extensions
+run0 ln -sfn /var/lib/hydaelyn/debug-staged/current /var/lib/extensions/debug.raw
+run0 systemd-sysext refresh
+run0 ping -c 1 127.0.0.1
+run0 mtr --report --report-cycles 3 --no-dns 127.0.0.1
 ```
 
 The link persists across reboots. To update, repeat the sysupdate and refresh commands. To remove the tools, remove the link and refresh again.

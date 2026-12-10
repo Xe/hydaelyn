@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+tests/sudo-wrapper
 
 while IFS= read -r script; do
     bash -n "$script"

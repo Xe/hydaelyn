@@ -35,7 +35,7 @@ cleanup() {
         for i in "${!pids[@]}"; do
             for identity in "$rotated" "$admin"; do
                 if ssh_node "$((i + 1))" "$identity" \
-                    'doas journalctl -b --no-pager -n 45 -u hydaelyn-k3s.service -u hydaelyn-k3s-on-boot.service -u systemd-sysext.service -u hydaelyn-enroll.service -u systemd-confext.service -u hydaelyn-boot-health.service -u hydaelyn-update.service -u hydaelyn-provision.service -u hydaelyn-fleet-update.service -u hydaelyn-grow-state.service' 2>/dev/null; then
+                    'run0 --pipe --no-ask-password journalctl -b --no-pager -n 45 -u hydaelyn-k3s.service -u hydaelyn-k3s-on-boot.service -u systemd-sysext.service -u hydaelyn-enroll.service -u systemd-confext.service -u hydaelyn-boot-health.service -u hydaelyn-update.service -u hydaelyn-provision.service -u hydaelyn-fleet-update.service -u hydaelyn-grow-state.service' 2>/dev/null; then
                     break
                 fi
             done
@@ -146,16 +146,16 @@ wait_for_ssh() {
 }
 check_seed_enrollment() {
     local index=$1 key=$2
-    [[ $(ssh_node "$index" "$key" doas cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
+    [[ $(ssh_node "$index" "$key" run0 --pipe --no-ask-password cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
     [[ $(ssh_node "$index" "$key" uname -n) == hydaelyn-enrolled ]]
     ssh_node "$index" "$key" 'test ! -e /etc/hostname &&
-        test "$(doas stat -c "%U:%G %a" /var/lib/hydaelyn/fleet-seed-url)" = "root:root 600" &&
-        test "$(doas readlink /var/lib/confexts/fleet.raw)" != "" &&
+        test "$(run0 --pipe --no-ask-password stat -c "%U:%G %a" /var/lib/hydaelyn/fleet-seed-url)" = "root:root 600" &&
+        test "$(run0 --pipe --no-ask-password readlink /var/lib/confexts/fleet.raw)" != "" &&
         systemctl is-active --quiet hydaelyn-provision.service'
 }
 check_grown_state() {
     local message=$1
-    ssh_node 1 "$admin" "doas bash -s -- '$message'" <<'GUEST'
+    ssh_node 1 "$admin" "run0 --pipe --no-ask-password bash -s -- '$message'" <<'GUEST'
 set -euo pipefail
 [[ $(systemctl show -p Result --value hydaelyn-grow-state.service) == success ]]
 [[ $(systemctl show -p ExecMainStatus --value hydaelyn-grow-state.service) == 0 ]]
@@ -172,7 +172,7 @@ GUEST
 stop_guest() {
     local index=$1 key=$2 pid
     pid=${pids[index - 1]}
-    ssh_node "$index" "$key" 'doas systemctl poweroff' || true
+    ssh_node "$index" "$key" 'systemctl poweroff' || true
     for attempt in {1..45}; do
         if ! kill -0 "$pid" 2>/dev/null; then
             wait "$pid"
@@ -206,10 +206,15 @@ fi
 boot 1
 wait_for_ssh 1 "$admin"
 check_seed_enrollment 1 "$admin"
-ssh_node 1 "$admin" 'doas systemctl is-enabled hydaelyn-fleet-update.timer &&
-    doas systemctl stop hydaelyn-fleet-update.timer'
-ssh_node 1 "$admin" "doas bash -s -- '$version'" <<'GUEST'
+[[ $(ssh_node 1 "$admin" sudo -nu root -- id -u) == 0 ]]
+ssh_node 1 "$admin" 'systemctl is-enabled hydaelyn-fleet-update.timer &&
+    systemctl stop hydaelyn-fleet-update.timer'
+ssh_node 1 "$admin" "run0 --pipe --no-ask-password bash -s -- '$version'" <<'GUEST'
 set -euo pipefail
+if runuser -u nobody -- run0 --pipe --no-ask-password id -u; then
+    echo "A non-admin obtained root access through run0." >&2
+    exit 1
+fi
 . /usr/lib/os-release
 [[ $NAME == Hydaelyn && $IMAGE_VERSION == "$1" ]]
 [[ $(findmnt -no FSTYPE /) == erofs ]]
@@ -230,7 +235,7 @@ GUEST
 first=$(ssh_node 1 "$admin" cat /etc/machine-id)
 if "$check_enrollment" || "$check_k3s"; then
     if ! "$check_k3s"; then
-        ssh_node 1 "$admin" 'printf "before disk growth\n" | doas tee /var/lib/hydaelyn/grow-smoke >/dev/null'
+        ssh_node 1 "$admin" 'printf "before disk growth\n" | run0 --pipe --no-ask-password tee /var/lib/hydaelyn/grow-smoke >/dev/null'
         ssh_node 1 "$admin" 'lsblk -nrb -o START,SIZE,PARTLABEL,PARTUUID' |
             awk 'NF == 4 && $3 != "hydaelyn-state"' > "$work/partitions-before"
         test -s "$work/partitions-before"
@@ -268,7 +273,7 @@ if "$check_enrollment"; then
     cp "$common/fleet/rotated/"*.raw "$origin/"
     cp "$common/fleet/rotated/SHA256SUMS" "$origin/"
     cp "$common/fleet/release-signature.gpg" "$origin/SHA256SUMS.gpg"
-    if ssh_node 1 "$admin" 'doas systemctl start hydaelyn-fleet-update.service'; then
+    if ssh_node 1 "$admin" 'systemctl start hydaelyn-fleet-update.service'; then
         echo "VM accepted a fleet manifest signed with the OS release key." >&2
         exit 1
     fi
@@ -279,7 +284,7 @@ if "$check_k3s"; then
 else
     publish_fleet "$common/fleet/rotated"
 fi
-ssh_node 1 "$admin" 'doas systemctl start hydaelyn-fleet-update.service'
+ssh_node 1 "$admin" 'systemctl start hydaelyn-fleet-update.service'
 wait_for_ssh 1 "$rotated"
 if ssh_node 1 "$admin" true 2>/dev/null; then
     echo "VM accepted the revoked SSH key." >&2
@@ -291,7 +296,7 @@ guest_version() {
 reboot_node() {
     local index=$1 key=$2 old_boot
     old_boot=$(ssh_node "$index" "$key" cat /proc/sys/kernel/random/boot_id)
-    ssh_node "$index" "$key" 'doas systemctl reboot' || true
+    ssh_node "$index" "$key" 'systemctl reboot' || true
     for attempt in {1..80}; do
         if next=$(ssh_node "$index" "$key" cat /proc/sys/kernel/random/boot_id 2>/dev/null) && [[ $old_boot != "$next" ]]; then
             return 0
@@ -301,14 +306,14 @@ reboot_node() {
     echo "VM $index did not reboot." >&2
     return 1
 }
-ssh_node 1 "$rotated" 'echo persists | doas tee /var/lib/hydaelyn/boot-smoke >/dev/null'
+ssh_node 1 "$rotated" 'echo persists | run0 --pipe --no-ask-password tee /var/lib/hydaelyn/boot-smoke >/dev/null'
 kubectl() {
-    ssh_node 1 "$rotated" doas env KUBECONFIG=/var/lib/rancher/k3s/k3s.yaml k3s kubectl "$@"
+    ssh_node 1 "$rotated" run0 --pipe --no-ask-password env KUBECONFIG=/var/lib/rancher/k3s/k3s.yaml k3s kubectl "$@"
 }
 cluster_ready() {
     for attempt in {1..65}; do
-        if ssh_node 1 "$rotated" 'doas systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
-           ssh_node 2 "$admin" 'doas systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
+        if ssh_node 1 "$rotated" 'systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
+           ssh_node 2 "$admin" 'systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
            kubectl wait --for=condition=Ready nodes/server nodes/agent --timeout=3s 2>/dev/null; then
             return 0
         fi
@@ -340,14 +345,14 @@ YAML
     done
     install_role() {
         local index=$1 key=$2 role=$3
-        ssh_node "$index" "$key" 'doas install -m 0644 /dev/stdin /var/lib/confexts/k3s-role.raw
-            doas systemctl reload-or-restart systemd-confext.service
-            doas hydaelyn-k3s stage
-            doas hydaelyn-k3s activate' < "$work/$role.raw"
+        ssh_node "$index" "$key" 'run0 --pipe --no-ask-password install -m 0644 /dev/stdin /var/lib/confexts/k3s-role.raw
+            systemctl reload-or-restart systemd-confext.service
+            run0 --pipe --no-ask-password hydaelyn-k3s stage
+            run0 --pipe --no-ask-password hydaelyn-k3s activate' < "$work/$role.raw"
     }
     install_role 1 "$rotated" server
-    ssh_node 1 "$rotated" doas cat /var/lib/rancher/k3s/server/agent-token |
-        ssh_node 2 "$admin" 'doas install -m 0600 /dev/stdin /var/lib/hydaelyn/k3s/agent-token'
+    ssh_node 1 "$rotated" run0 --pipe --no-ask-password cat /var/lib/rancher/k3s/server/agent-token |
+        ssh_node 2 "$admin" 'run0 --pipe --no-ask-password install -m 0600 /dev/stdin /var/lib/hydaelyn/k3s/agent-token'
     install_role 2 "$admin" agent
     cluster_ready
     cat <<'YAML' | kubectl apply -f -
@@ -386,7 +391,7 @@ if "$check_rollback" || "$check_k3s"; then
         cp --reflink=auto "$fixtures/$1/"* "$origin/"
     }
     publish_base candidate
-    update='doas systemctl start hydaelyn-update.service'
+    update='systemctl start hydaelyn-update.service'
     if "$check_rollback"; then
         expected_failure() {
             if ssh_node 1 "$rotated" "$update"; then
@@ -424,7 +429,7 @@ if "$check_rollback" || "$check_k3s"; then
     fi
     if "$check_rollback"; then
         # Boot the previous, still-installed image to check independent fleet state.
-        ssh_node 1 "$rotated" "doas bootctl set-oneshot hydaelyn_$version.efi"
+        ssh_node 1 "$rotated" "run0 --pipe --no-ask-password bootctl set-oneshot hydaelyn_$version.efi"
         reboot_node 1 "$rotated"
         [[ $(guest_version 1 "$rotated") == "$version" ]]
         if ssh_node 1 "$admin" true 2>/dev/null; then
@@ -435,7 +440,7 @@ if "$check_rollback" || "$check_k3s"; then
         [[ $(guest_version 1 "$rotated") == "$candidate" ]]
         publish_base failed
         ssh_node 1 "$rotated" "$update"
-        ssh_node 1 "$rotated" 'doas systemctl reboot' || true
+        ssh_node 1 "$rotated" 'systemctl reboot' || true
         recovered=false
         for attempt in {1..110}; do
             failures=$(grep -c 'Failed to start .*Check the Hydaelyn boot' "$work/serial.1" || true)
@@ -463,7 +468,7 @@ if "$check_enrollment"; then
     boot 4 unenrolled
     wait_for_ssh 4 "$rotated"
     [[ $(ssh_node 4 "$rotated" uname -n) == hydaelyn ]]
-    [[ $(ssh_node 4 "$rotated" doas cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
+    [[ $(ssh_node 4 "$rotated" run0 --pipe --no-ask-password cat /var/lib/hydaelyn/fleet-seed-url) == "$fleet_url" ]]
     stop_guest 4 "$rotated"
 
     boot 3 invalid
@@ -471,6 +476,6 @@ if "$check_enrollment"; then
     [[ $(ssh_node 3 "$admin" uname -n) == hydaelyn ]]
     ssh_node 3 "$admin" 'test ! -e /var/lib/hydaelyn/fleet-seed-url &&
         systemctl is-failed --quiet hydaelyn-provision.service &&
-        doas journalctl -b -u hydaelyn-provision.service --grep="Use a single HTTPS fleet URL"'
+        run0 --pipe --no-ask-password journalctl -b -u hydaelyn-provision.service --grep="Use a single HTTPS fleet URL"'
     stop_guest 3 "$admin"
 fi

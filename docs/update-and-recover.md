@@ -1,7 +1,7 @@
 # Update and recover
 
 The system stages a base update each day. To stage an update immediately,
-run `doas systemctl start hydaelyn-update.service`. Reboot to use the
+run `systemctl start hydaelyn-update.service`. Reboot to use the
 candidate. systemd-boot selects the previous working entry after three
 failed candidate boots. The firmware boot menu also lets you select the
 previous entry manually.

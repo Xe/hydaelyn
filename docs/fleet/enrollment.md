@@ -15,6 +15,19 @@ Keep each UID stable across fleet releases.
 ]
 ```
 
+Setting `"admin": true` adds the account to `hydaelyn-admin` and grants
+passwordless root access with `run0`, including over SSH. Members can use
+`systemctl` directly to start, stop, or restart services, enable or disable
+unit files where writable, reload the manager, reboot, and power off.
+For commands that need root file access, use `run0`, for example
+`run0 journalctl -b -u hydaelyn-provision.service`.
+
+The image also ships a shell wrapper at `/usr/bin/sudo` for existing scripts.
+For example, `sudo -nu root -- id -u` runs through `run0` without prompting.
+Run `sudo --help` for supported flags. To pass environment variables, use
+`sudo --preserve-env=LANG,TERM` with a command or pass an explicit assignment
+such as `sudo KUBECONFIG=/path/to/config k3s kubectl get nodes`.
+
 To use SSH public keys from GitHub, run `scripts/fleet-users-from-github`.
 Replace the example logins with your users' GitHub logins.
 
@@ -54,7 +67,7 @@ successfully stages a new base update. Each VM follows its own update timer.
 `extensions` accepts `["tailscale"]`, `["k3s"]`, or both names. It defaults to
 an empty list. Nodes install the selected extensions from the signed release feed.
 
-Tailscale starts automatically. Run `doas tailscale up` on each new node to
+Tailscale starts automatically. Run `run0 tailscale up` on each new node to
 join your tailnet. Nodes need a base image with the Tailscale fleet installer.
 K3s also requires a role configuration. Removing a name from the list leaves
 the installed extension in place. See [Tailscale updates](../extensions/tailscale.md) and
@@ -119,10 +132,10 @@ If you attach a NoCloud drive, Hydaelyn reads the drive first.
 [EC2 instructions](../deploy/aws.md) · [Vultr instructions](../deploy/vultr.md)
 
 For provisioning errors, run
-`doas journalctl -b -u hydaelyn-provision.service` from the VM console.
+`run0 journalctl -b -u hydaelyn-provision.service` from the VM console.
 
 Publish a higher CalVer to update the fleet. Hydaelyn checks daily. To check
-immediately, run `doas systemctl start hydaelyn-fleet-update.service`.
+immediately, run `systemctl start hydaelyn-fleet-update.service`.
 
 ### Enroll with a local disk
 
@@ -133,5 +146,5 @@ first successful SSH login.
 
 For a fleet update, copy the new `fleet_*.raw`, `SHA256SUMS`, and
 `SHA256SUMS.gpg` to a directory on the VM. Run
-`doas hydaelyn-enroll DIRECTORY` from an existing admin session.
+`run0 hydaelyn-enroll DIRECTORY` from an existing admin session.
 Test the new key in a second session before you close the first session.

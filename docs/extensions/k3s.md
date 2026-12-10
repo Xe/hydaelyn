@@ -7,21 +7,21 @@ for a worker. The files use the native K3s YAML format.
 Set a unique `node-name` in each node configuration.
 
 Copy the role extension to `/var/lib/confexts/k3s-role.raw` as root.
-Run `doas systemctl reload-or-restart systemd-confext.service`.
+Run `systemctl reload-or-restart systemd-confext.service`.
 On an agent, install the join token at
 `/var/lib/hydaelyn/k3s/agent-token` with mode `0600`.
 Then stage and activate K3s as root.
 
 ```sh
-doas hydaelyn-k3s stage
-doas hydaelyn-k3s activate
+run0 hydaelyn-k3s stage
+run0 hydaelyn-k3s activate
 ```
 
 For automatic installation, add `"extensions": ["k3s"]` to the signed fleet
 configuration. Install each node's role configuration first. On agents,
 install the join token before you start the fleet extension service. If the
 role configuration arrives after fleet enrollment, run
-`doas systemctl start hydaelyn-fleet-extensions.service`.
+`systemctl start hydaelyn-fleet-extensions.service`.
 [Fleet extension policy](../fleet/enrollment.md#set-reboot-and-extension-policy)
 
 The server stores its generated token in `/var/lib/rancher/k3s/server`.

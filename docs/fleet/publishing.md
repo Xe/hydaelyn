@@ -142,5 +142,5 @@ version or unset it to generate a fresh one. Run Yeet and publish the new output
 Hydaelyn checks for fleet updates daily. To check immediately, run this command on the VM.
 
 ```sh
-doas systemctl start hydaelyn-fleet-update.service
+systemctl start hydaelyn-fleet-update.service
 ```

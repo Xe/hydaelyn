@@ -4,12 +4,12 @@ On a Hydaelyn node built with the Tailscale transfer definition, download the
 signed extension, activate it, and follow the login URL to join your tailnet.
 
 ```sh
-doas /usr/lib/systemd/systemd-sysupdate --component=tailscale update
-doas ln -sfn /var/lib/hydaelyn/tailscale-staged/current /var/lib/extensions/tailscale.raw
-doas systemd-sysext refresh
-doas systemctl daemon-reload
-doas systemctl start tailscaled
-doas tailscale up
+run0 /usr/lib/systemd/systemd-sysupdate --component=tailscale update
+run0 ln -sfn /var/lib/hydaelyn/tailscale-staged/current /var/lib/extensions/tailscale.raw
+run0 systemd-sysext refresh
+systemctl daemon-reload
+systemctl start tailscaled
+run0 tailscale up
 tailscale status
 ```
 
