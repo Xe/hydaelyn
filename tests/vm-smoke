@@ -206,6 +206,7 @@ fi
 boot 1
 wait_for_ssh 1 "$admin"
 check_seed_enrollment 1 "$admin"
+[[ $(ssh_node 1 "$admin" sudo -nu root -- id -u) == 0 ]]
 ssh_node 1 "$admin" 'systemctl is-enabled hydaelyn-fleet-update.timer &&
     systemctl stop hydaelyn-fleet-update.timer'
 ssh_node 1 "$admin" "run0 --pipe --no-ask-password bash -s -- '$version'" <<'GUEST'

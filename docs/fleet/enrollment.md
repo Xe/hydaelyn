@@ -22,6 +22,12 @@ unit files where writable, reload the manager, reboot, and power off.
 For commands that need root file access, use `run0`, for example
 `run0 journalctl -b -u hydaelyn-provision.service`.
 
+The image also ships a shell wrapper at `/usr/bin/sudo` for existing scripts.
+For example, `sudo -nu root -- id -u` runs through `run0` without prompting.
+Run `sudo --help` for supported flags. To pass environment variables, use
+`sudo --preserve-env=LANG,TERM` with a command or pass an explicit assignment
+such as `sudo KUBECONFIG=/path/to/config k3s kubectl get nodes`.
+
 To use SSH public keys from GitHub, run `scripts/fleet-users-from-github`.
 Replace the example logins with your users' GitHub logins.
 

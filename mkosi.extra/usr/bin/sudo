@@ -1,0 +1,74 @@
+#!/usr/bin/bash
+# Compatibility for common sudo command lines on Hydaelyn.
+set -eu
+
+usage() {
+    echo 'Usage: sudo [-Hni] [-u USER] [-g GROUP] [-D DIR] [--preserve-env=NAME,...] [--] [NAME=value ...] [COMMAND [ARG ...]]'
+}
+fail() {
+    echo "sudo: $*" >&2
+    exit 2
+}
+
+options=()
+user=
+group=
+directory=
+login=false
+while (($#)); do
+    case $1 in
+        --) shift; break ;;
+        --help) usage; exit 0 ;;
+        --non-interactive|-n) options+=(--no-ask-password) ;;
+        --set-home|-H) ;; # run0 already supplies the target user's HOME.
+        --login|-i) login=true ;;
+        --user=*|--group=*|--chdir=*)
+            set -- "${1%%=*}" "${1#*=}" "${@:2}"
+            continue ;;
+        -[ugD]?*)
+            set -- "${1:0:2}" "${1:2}" "${@:2}"
+            continue ;;
+        -[Hni]?*)
+            set -- "${1:0:2}" "-${1:2}" "${@:2}"
+            continue ;;
+        -u|--user|-g|--group|-D|--chdir)
+            [[ -n ${2-} ]] || fail "$1 requires an argument"
+            case $1 in
+                -u|--user) user=$2 ;;
+                -g|--group) group=$2 ;;
+                -D|--chdir) directory=$2 ;;
+            esac
+            shift ;;
+        --preserve-env=*)
+            names=${1#*=}
+            [[ $names =~ ^[a-zA-Z_][a-zA-Z_0-9]*(,[a-zA-Z_][a-zA-Z_0-9]*)*$ ]] ||
+                fail 'expected a comma-separated list of environment names'
+            IFS=, read -ra variables <<< "$names"
+            for name in "${variables[@]}"; do options+=("--setenv=$name"); done ;;
+        -*) fail "unsupported option $1 (see sudo --help)" ;;
+        *) break ;;
+    esac
+    shift
+done
+
+while (($#)) && [[ $1 =~ ^[a-zA-Z_][a-zA-Z_0-9]*= ]]; do
+    options+=("--setenv=$1")
+    shift
+done
+for identity in "$user" "$group"; do
+    [[ $identity != \#* || $identity =~ ^#[0-9]+$ ]] || fail "invalid numeric identity $identity"
+done
+if [[ -n $group ]]; then
+    options+=("--group=${group#\#}")
+    # sudo -g alone retains the invoking user.
+    if [[ -z $user ]]; then user=$(id -u); fi
+fi
+if [[ -n $user ]]; then options+=("--user=${user#\#}"); fi
+if $login; then
+    options+=(-i)
+    if [[ -n $directory ]]; then options+=("--chdir=$directory"); fi
+else
+    (($#)) || { usage >&2; exit 2; }
+    options+=("--chdir=${directory:-$PWD}")
+fi
+exec run0 "${options[@]}" -- "$@"

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+wrapper=mkosi.extra/usr/bin/sudo
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cat > "$work/run0" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\0' "$@" > "$CAPTURE"
+exit "${RUN0_STATUS:-0}"
+MOCK
+chmod +x "$work/run0"
+export PATH="$work:$PATH" CAPTURE="$work/actual"
+"$wrapper" -Hnu '#1000' --group=wheel -D '/work dir' --preserve-env=TERM,LANG -- \
+    'VALUE=two words' printf '%s' '' '-n' '$(id)'
+printf '%s\0' --no-ask-password --setenv=TERM --setenv=LANG '--setenv=VALUE=two words' \
+    --group=wheel --user=1000 '--chdir=/work dir' -- printf '%s' '' '-n' '$(id)' > "$work/want"
+cmp "$CAPTURE" "$work/want"
+"$wrapper" -igwheel
+printf '%s\0' --group=wheel "--user=$(id -u)" -i -- > "$work/want"
+cmp "$CAPTURE" "$work/want"
+rm "$CAPTURE"
+for option in -S -l -E -u '--user=' '--preserve-env=X,'; do
+    if "$wrapper" "$option" 2>/dev/null; then exit 1; fi
+done
+[[ ! -e $CAPTURE ]]
+status=0
+RUN0_STATUS=37 "$wrapper" true || status=$?
+[[ $status == 37 ]]
