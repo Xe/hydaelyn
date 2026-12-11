@@ -56,7 +56,7 @@ def build_records(tree, users):
     for user in users:
         name, uid, keys = user["name"], user["uid"], user["keys"]
         admin = user.get("admin", False)
-        if not NAME.fullmatch(name) or name == ADMIN_GROUP or name in names:
+        if not NAME.fullmatch(name) or name in (ADMIN_GROUP, "systemd-journal") or name in names:
             raise ValueError(f"Invalid or duplicate name: {name}")
         if type(uid) is not int or not MIN_UID <= uid < ADMIN_GID or uid in ids:
             raise ValueError(f"Invalid or duplicate UID: {uid}")
@@ -82,6 +82,7 @@ def build_records(tree, users):
         record(directory, f"{name}:{name}.membership", {})
         if admin:
             record(directory, f"{name}:{ADMIN_GROUP}.membership", {})
+            record(directory, f"{name}:systemd-journal.membership", {})
             has_admin = True
         homes.append(f"d {home} 0700 {uid} {uid} -")
     if not has_admin:

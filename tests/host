@@ -35,6 +35,28 @@ systemd-analyze compare-versions v2026.12.06.2359 lt v2026.12.07.0000
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+ssh-keygen -q -t ed25519 -N '' -f "$work/fleet-key"
+PYTHONPATH=scripts python3 - "$work" <<'PYTEST'
+import runpy
+import sys
+from pathlib import Path
+
+work = Path(sys.argv[1])
+keys = [(work / "fleet-key.pub").read_text().strip()]
+build = runpy.run_path("scripts/build-fleet")["build_records"]
+admin = {"name": "alice", "uid": 20000, "keys": keys, "admin": True}
+user = {"name": "bob", "uid": 20001, "keys": keys}
+build(work, [admin, user])
+records = work / "etc/userdb"
+assert (records / "alice:systemd-journal.membership").is_file()
+assert not (records / "bob:systemd-journal.membership").exists()
+try:
+    build(work / "collision", [admin, dict(user, name="systemd-journal")])
+except ValueError as error:
+    assert "Invalid or duplicate name" in str(error)
+else:
+    raise AssertionError("Accepted fleet account named systemd-journal")
+PYTEST
 touch "$work/initrd"
 mkosi --image-version=v2026.12.06.0023 --initrd="$work/initrd" summary > "$work/summary"
 grep -F 'hydaelyn_v2026.12.06.0023.raw' "$work/summary"
