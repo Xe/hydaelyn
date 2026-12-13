@@ -4,6 +4,7 @@ import argparse
 import datetime
 import json
 import pathlib
+import re
 import subprocess
 import tempfile
 
@@ -29,7 +30,7 @@ def build_fleet(tree, config):
     if isinstance(config, list):
         build_records(tree, config)
         return
-    if not isinstance(config, dict) or config.keys() - {"users", "automatic_reboots", "extensions"}:
+    if not isinstance(config, dict) or config.keys() - {"users", "automatic_reboots", "extensions", "yeet_components"}:
         raise ValueError("Expected a users array or a fleet configuration object")
     reboots = config.get("automatic_reboots", False)
     if type(reboots) is not bool:
@@ -39,7 +40,22 @@ def build_fleet(tree, config):
         raise ValueError("extensions must be a list of supported names: k3s, tailscale")
     if len(set(extensions)) != len(extensions):
         raise ValueError("duplicate fleet extension")
+    components = config.get("yeet_components", [])
+    if not isinstance(components, list):
+        raise ValueError("yeet_components must be a list")
+    for name in components:
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", name)
+                or len(f"yeet-sysupdate@{name}.service") > 255):
+            raise ValueError(f"Invalid Yeet component: {name!r}")
+    if len(set(components)) != len(components):
+        raise ValueError("duplicate Yeet component")
     build_records(tree, config.get("users"))
+    for name in components:
+        wants = tree / "etc/systemd/system/timers.target.wants"
+        wants.mkdir(parents=True, exist_ok=True)
+        (wants / f"yeet-sysupdate@{name}.timer").symlink_to(
+            "/usr/lib/systemd/system/yeet-sysupdate@.timer"
+        )
     if reboots:
         write(tree / "etc/hydaelyn/automatic-reboots", "")
     for extension in extensions:

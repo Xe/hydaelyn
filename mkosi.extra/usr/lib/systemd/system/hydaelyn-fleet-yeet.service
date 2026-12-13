@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply fleet selection of Yeet update timers
+After=systemd-confext.service hydaelyn-fleet-bootstrap.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/hydaelyn-fleet-yeet
+
+[Install]
+WantedBy=multi-user.target

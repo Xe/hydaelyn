@@ -43,7 +43,8 @@ from pathlib import Path
 
 work = Path(sys.argv[1])
 keys = [(work / "fleet-key.pub").read_text().strip()]
-build = runpy.run_path("scripts/build-fleet")["build_records"]
+builder = runpy.run_path("scripts/build-fleet")
+build = builder["build_records"]
 admin = {"name": "alice", "uid": 20000, "keys": keys, "admin": True}
 user = {"name": "bob", "uid": 20001, "keys": keys}
 build(work, [admin, user])
@@ -56,7 +57,60 @@ except ValueError as error:
     assert "Invalid or duplicate name" in str(error)
 else:
     raise AssertionError("Accepted fleet account named systemd-journal")
+fleet = builder["build_fleet"]
+wants = Path("etc/systemd/system/timers.target.wants")
+for index, config in enumerate(([admin], {"users": [admin]}, {"users": [admin], "yeet_components": []})):
+    tree = work / f"default-{index}"
+    fleet(tree, config)
+    assert not (tree / wants).exists()
+tree = work / "selected"
+names = ["ingressd", "Edge-proxy.2"]
+fleet(tree, {"users": [admin], "yeet_components": names})
+links = {entry.name: str(entry.readlink()) for entry in (tree / wants).iterdir()}
+assert links == {f"yeet-sysupdate@{name}.timer": "/usr/lib/systemd/system/yeet-sysupdate@.timer"
+                 for name in names}
+for bad in ("one", [1], [""], ["../x"], ["-a"], ["a_b"], ["é"], ["a" * 233], ["a", "a"]):
+    try:
+        fleet(work / "bad", {"users": [admin], "yeet_components": bad})
+    except ValueError:
+        continue
+    raise AssertionError(f"Accepted invalid Yeet selection {bad!r}")
+
+units = Path("mkosi.extra/usr/lib/systemd/system")
+service = (units / "yeet-sysupdate@.service").read_text().splitlines()
+timer = (units / "yeet-sysupdate@.timer").read_text().splitlines()
+assert not any("%I" in line for line in service + timer)
+assert "Requires=systemd-confext.service" in service
+assert "After=network-online.target systemd-confext.service" in service
+assert "AssertFileNotEmpty=/etc/sysupdate.%i.d/10-image.transfer" in service
+assert "AssertFileNotEmpty=/etc/yeet/keys/%i.gpg" in service
+assert "Environment=SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/%i.gpg" in service
+assert "StateDirectory=yeet/%i" in service
+assert "TimeoutStartSec=30min" in service
+assert "RemainAfterExit=yes" not in service
+assert [line for line in service if line.startswith("Exec")] == [
+    "ExecStart=/usr/lib/systemd/systemd-sysupdate --component=%i update"]
+assert {"OnCalendar=hourly", "RandomizedDelaySec=15m", "Persistent=true",
+        "Unit=yeet-sysupdate@%i.service", "WantedBy=timers.target"} <= set(timer)
 PYTEST
+
+# Simulate a live policy change after the initial boot transaction.
+sed "s|^wants=.*|wants=$work/selected/etc/systemd/system/timers.target.wants|" \
+    mkosi.extra/usr/libexec/hydaelyn-fleet-yeet > "$work/apply-yeet"
+(
+    systemctl() {
+        if [[ $1 == list-units ]]; then
+            printf '%s\n' 'yeet-sysupdate@old.timer loaded active waiting' \
+                'yeet-sysupdate@ingressd.timer loaded active waiting'
+        else
+            echo "$*"
+        fi
+    }
+    export LC_ALL=C
+    source "$work/apply-yeet"
+) > "$work/actions"
+diff -u <(printf '%s\n' daemon-reload 'stop yeet-sysupdate@old.timer' \
+    'start yeet-sysupdate@Edge-proxy.2.timer' 'start yeet-sysupdate@ingressd.timer') "$work/actions"
 touch "$work/initrd"
 mkosi --image-version=v2026.12.06.0023 --initrd="$work/initrd" summary > "$work/summary"
 grep -F 'hydaelyn_v2026.12.06.0023.raw' "$work/summary"
