@@ -5,7 +5,7 @@ enable systemd-sysext.service
 enable hydaelyn-enroll.service
 enable hydaelyn-fleet-bootstrap.service
 enable hydaelyn-fleet-extensions.service
-enable hydaelyn-fleet-yeet.service
+enable hydaelyn-yeet-timers.service
 enable hydaelyn-fleet-tailscale.service
 enable hydaelyn-fleet-update.timer
 enable hydaelyn-provision.service

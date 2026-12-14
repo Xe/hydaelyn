@@ -43,8 +43,7 @@ from pathlib import Path
 
 work = Path(sys.argv[1])
 keys = [(work / "fleet-key.pub").read_text().strip()]
-builder = runpy.run_path("scripts/build-fleet")
-build = builder["build_records"]
+build = runpy.run_path("scripts/build-fleet")["build_records"]
 admin = {"name": "alice", "uid": 20000, "keys": keys, "admin": True}
 user = {"name": "bob", "uid": 20001, "keys": keys}
 build(work, [admin, user])
@@ -57,25 +56,6 @@ except ValueError as error:
     assert "Invalid or duplicate name" in str(error)
 else:
     raise AssertionError("Accepted fleet account named systemd-journal")
-fleet = builder["build_fleet"]
-wants = Path("etc/systemd/system/timers.target.wants")
-for index, config in enumerate(([admin], {"users": [admin]}, {"users": [admin], "yeet_components": []})):
-    tree = work / f"default-{index}"
-    fleet(tree, config)
-    assert not (tree / wants).exists()
-tree = work / "selected"
-names = ["ingressd", "Edge-proxy.2"]
-fleet(tree, {"users": [admin], "yeet_components": names})
-links = {entry.name: str(entry.readlink()) for entry in (tree / wants).iterdir()}
-assert links == {f"yeet-sysupdate@{name}.timer": "/usr/lib/systemd/system/yeet-sysupdate@.timer"
-                 for name in names}
-for bad in ("one", [1], [""], ["../x"], ["-a"], ["a_b"], ["é"], ["a" * 233], ["a", "a"]):
-    try:
-        fleet(work / "bad", {"users": [admin], "yeet_components": bad})
-    except ValueError:
-        continue
-    raise AssertionError(f"Accepted invalid Yeet selection {bad!r}")
-
 units = Path("mkosi.extra/usr/lib/systemd/system")
 service = (units / "yeet-sysupdate@.service").read_text().splitlines()
 timer = (units / "yeet-sysupdate@.timer").read_text().splitlines()
@@ -94,9 +74,15 @@ assert {"OnCalendar=hourly", "RandomizedDelaySec=15m", "Persistent=true",
         "Unit=yeet-sysupdate@%i.service", "WantedBy=timers.target"} <= set(timer)
 PYTEST
 
-# Simulate a live policy change after the initial boot transaction.
-sed "s|^wants=.*|wants=$work/selected/etc/systemd/system/timers.target.wants|" \
-    mkosi.extra/usr/libexec/hydaelyn-fleet-yeet > "$work/apply-yeet"
+# Simulate merged bootstrap links, including a component with no timer link.
+wants="$work/selected/etc/systemd/system/timers.target.wants"
+mkdir -p "$wants" "$work/selected/etc/sysupdate.unselected.d"
+touch "$work/selected/etc/sysupdate.unselected.d/10-image.transfer"
+for component in Edge-proxy.2 ingressd; do
+    ln -s /usr/lib/systemd/system/yeet-sysupdate@.timer "$wants/yeet-sysupdate@$component.timer"
+done
+sed "s|^wants=.*|wants=$wants|" \
+    mkosi.extra/usr/libexec/hydaelyn-yeet-timers > "$work/apply-yeet"
 (
     systemctl() {
         if [[ $1 == list-units ]]; then

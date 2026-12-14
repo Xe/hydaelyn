@@ -1,7 +1,7 @@
 #!/usr/bin/bash
 set -euo pipefail
 
-# The initial boot transaction can predate the fleet confext merge.
+# The initial boot transaction can predate the bootstrap confext merge.
 systemctl daemon-reload
 wants=/etc/systemd/system/timers.target.wants
 active=$(systemctl list-units --full --plain --no-legend --state=active,activating 'yeet-sysupdate@*.timer')

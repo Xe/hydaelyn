@@ -2,7 +2,8 @@
 
 Hydaelyn ships a service and timer for each Yeet component. A successful run
 stages a verified image in `/var/lib/yeet/<component>` and updates `current`.
-The fleet selects timers independently of the OS update schedule.
+Each trusted bootstrap enables its own timer independently of the OS update
+schedule. Fleet provisioning chooses which bootstrap images to deliver.
 
 ## Install the bootstrap
 
@@ -13,31 +14,31 @@ its own key cannot establish trust in the bootstrap. Run as root on the node.
 ```sh
 install -D -m 0644 ingressd-updates.raw /var/lib/confexts/ingressd-updates.raw
 systemd-confext refresh
-systemctl daemon-reload
+systemctl start hydaelyn-yeet-timers.service
 test -s /etc/sysupdate.ingressd.d/10-image.transfer
 test -s /etc/yeet/keys/ingressd.gpg
 ```
 
-Provision each selected node before enabling the timer. Each payload needs a
-distinct component name. Keep the OpenPGP key in its bootstrap. Changes to the
-signer, URL or transfer policy require another trusted bootstrap rollout.
+## How enablement works
 
-## Select timers
-
-In the [fleet configuration](publishing.md), add this field alongside `users`.
-If you use a bare array, wrap it in an object under `users` first.
+The bootstrap must contain this symlink alongside its transfer and public key.
 
 ```text
-"yeet_components": ["ingressd", "edge-proxy.2"]
+/etc/systemd/system/timers.target.wants/yeet-sysupdate@ingressd.timer -> /usr/lib/systemd/system/yeet-sysupdate@.timer
 ```
 
-Use unique ASCII names matching `[A-Za-z0-9][A-Za-z0-9.-]*` that fit in a
-255-byte service name. Omission or an empty array selects no timers. Publish
-a new signed fleet version. Its `/etc/systemd/system/timers.target.wants/`
-links persist across reboots. After boot or a live fleet change,
-`hydaelyn-fleet-yeet.service` reloads systemd, stops deselected timers and
-starts selected ones. Removing a timer leaves any running download and staged
-files alone. Manage selection through fleet policy even when /etc is read-only.
+Check the bootstrap before deployment. Older Yeet builds that omit the link
+require a rebuilt bootstrap for automatic scheduling. A transfer alone never
+enables a timer. Each payload needs a distinct component name. Keep its key
+in the bootstrap. Roll out a new trusted bootstrap for signer or URL changes.
+
+At boot and after Hydaelyn applies a fleet update, `hydaelyn-yeet-timers.service`
+reloads systemd, stops timers whose links disappeared and starts linked timers.
+This covers links merged after systemd queued the initial boot jobs. For a
+standalone install, replacement or removal, run the refresh and service start
+above after changing the images in `/var/lib/confexts`. No writes to merged
+`/etc` are needed. Removing a bootstrap leaves in-flight jobs and staged files
+alone. Remove any legacy fleet timer links as part of the migration.
 
 ## Check an update
 
