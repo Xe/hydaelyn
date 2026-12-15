@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply Yeet update timers from bootstrap confexts
+After=systemd-confext.service hydaelyn-fleet-bootstrap.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/hydaelyn-yeet-timers
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,62 @@
+# Stage Yeet updates
+
+Hydaelyn ships a service and timer for each Yeet component. A successful run
+stages a verified image in `/var/lib/yeet/<component>` and updates `current`.
+Each trusted bootstrap enables its own timer independently of the OS update
+schedule. Fleet provisioning chooses which bootstrap images to deliver.
+
+## Install the bootstrap
+
+Obtain `ingressd-updates.raw` through trusted provisioning and authenticate it
+before installation. It supplies both the HTTPS source and the public key, so
+its own key cannot establish trust in the bootstrap. Run as root on the node.
+
+```sh
+install -D -m 0644 ingressd-updates.raw /var/lib/confexts/ingressd-updates.raw
+systemd-confext refresh
+systemctl start hydaelyn-yeet-timers.service
+test -s /etc/sysupdate.ingressd.d/10-image.transfer
+test -s /etc/yeet/keys/ingressd.gpg
+```
+
+## How enablement works
+
+The bootstrap must contain this symlink alongside its transfer and public key.
+
+```text
+/etc/systemd/system/timers.target.wants/yeet-sysupdate@ingressd.timer -> /usr/lib/systemd/system/yeet-sysupdate@.timer
+```
+
+Check the bootstrap before deployment. Older Yeet builds that omit the link
+require a rebuilt bootstrap for automatic scheduling. A transfer alone never
+enables a timer. Each payload needs a distinct component name. Keep its key
+in the bootstrap. Roll out a new trusted bootstrap for signer or URL changes.
+
+At boot and after Hydaelyn applies a fleet update, `hydaelyn-yeet-timers.service`
+reloads systemd, stops timers whose links disappeared and starts linked timers.
+This covers links merged after systemd queued the initial boot jobs. For a
+standalone install, replacement or removal, run the refresh and service start
+above after changing the images in `/var/lib/confexts`. No writes to merged
+`/etc` are needed. Removing a bootstrap leaves in-flight jobs and staged files
+alone. Remove any legacy fleet timer links as part of the migration.
+
+## Check an update
+
+```sh
+systemctl list-timers 'yeet-sysupdate@*'
+systemctl is-enabled yeet-sysupdate@ingressd.timer
+systemctl start yeet-sysupdate@ingressd.service
+journalctl -u yeet-sysupdate@ingressd.service
+readlink -e /var/lib/yeet/ingressd/current
+```
+
+Use the service for manual runs so concurrent starts share one job. The hourly
+timer adds up to 15 minutes of jitter and catches up after downtime. Missing or
+empty bootstrap files fail the start. Check the journal for download or
+verification failures. The timer retries on its next firing. For slow channels,
+ship a fleet service drop-in overriding `TimeoutStartSec=30min`.
+
+Deploy and health-check the staged payload separately. The default transfer
+keeps two versions. Copy active and rollback images outside staging before
+attaching a portable service or activating an extension. Cleanup can break a
+symlink into staging. The update service never activates workloads or reboots.

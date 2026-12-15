@@ -56,7 +56,47 @@ except ValueError as error:
     assert "Invalid or duplicate name" in str(error)
 else:
     raise AssertionError("Accepted fleet account named systemd-journal")
+units = Path("mkosi.extra/usr/lib/systemd/system")
+service = (units / "yeet-sysupdate@.service").read_text().splitlines()
+timer = (units / "yeet-sysupdate@.timer").read_text().splitlines()
+assert not any("%I" in line for line in service + timer)
+assert "Requires=systemd-confext.service" in service
+assert "After=network-online.target systemd-confext.service" in service
+assert "AssertFileNotEmpty=/etc/sysupdate.%i.d/10-image.transfer" in service
+assert "AssertFileNotEmpty=/etc/yeet/keys/%i.gpg" in service
+assert "Environment=SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/%i.gpg" in service
+assert "StateDirectory=yeet/%i" in service
+assert "TimeoutStartSec=30min" in service
+assert "RemainAfterExit=yes" not in service
+assert [line for line in service if line.startswith("Exec")] == [
+    "ExecStart=/usr/lib/systemd/systemd-sysupdate --component=%i update"]
+assert {"OnCalendar=hourly", "RandomizedDelaySec=15m", "Persistent=true",
+        "Unit=yeet-sysupdate@%i.service", "WantedBy=timers.target"} <= set(timer)
 PYTEST
+
+# Simulate merged bootstrap links, including a component with no timer link.
+wants="$work/selected/etc/systemd/system/timers.target.wants"
+mkdir -p "$wants" "$work/selected/etc/sysupdate.unselected.d"
+touch "$work/selected/etc/sysupdate.unselected.d/10-image.transfer"
+for component in Edge-proxy.2 ingressd; do
+    ln -s /usr/lib/systemd/system/yeet-sysupdate@.timer "$wants/yeet-sysupdate@$component.timer"
+done
+sed "s|^wants=.*|wants=$wants|" \
+    mkosi.extra/usr/libexec/hydaelyn-yeet-timers > "$work/apply-yeet"
+(
+    systemctl() {
+        if [[ $1 == list-units ]]; then
+            printf '%s\n' 'yeet-sysupdate@old.timer loaded active waiting' \
+                'yeet-sysupdate@ingressd.timer loaded active waiting'
+        else
+            echo "$*"
+        fi
+    }
+    export LC_ALL=C
+    source "$work/apply-yeet"
+) > "$work/actions"
+diff -u <(printf '%s\n' daemon-reload 'stop yeet-sysupdate@old.timer' \
+    'start yeet-sysupdate@Edge-proxy.2.timer' 'start yeet-sysupdate@ingressd.timer') "$work/actions"
 touch "$work/initrd"
 mkosi --image-version=v2026.12.06.0023 --initrd="$work/initrd" summary > "$work/summary"
 grep -F 'hydaelyn_v2026.12.06.0023.raw' "$work/summary"
