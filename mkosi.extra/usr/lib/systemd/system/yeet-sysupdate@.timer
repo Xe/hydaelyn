@@ -1,10 +1,11 @@
 [Unit]
-Description=Check the Yeet %i channel hourly
+Description=Periodically download Yeet updates for %i
 
 [Timer]
 OnCalendar=hourly
-RandomizedDelaySec=5min
-Persistent=yes
+RandomizedDelaySec=15m
+Persistent=true
+Unit=yeet-sysupdate@%i.service
 
 [Install]
 WantedBy=timers.target

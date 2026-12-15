@@ -1,27 +1,22 @@
 #!/usr/bin/bash
 set -euo pipefail
-export LC_ALL=C
 
+# The initial boot transaction can predate the bootstrap confext merge.
 systemctl daemon-reload
-declare -A wanted=()
-for link in /etc/systemd/system/timers.target.wants/yeet-sysupdate@*.timer; do
-    [[ -L $link ]] || continue
-    [[ $(readlink "$link") == /usr/lib/systemd/system/yeet-sysupdate@.timer ]] || continue
-    unit=${link##*/}
-    [[ $unit =~ ^yeet-sysupdate@([A-Za-z0-9][A-Za-z0-9.-]*)\.timer$ ]] || continue
-    component=${BASH_REMATCH[1]}
-    service=yeet-sysupdate@$component.service
-    (( ${#service} <= 255 )) || continue
-    wanted[$unit]=1
-done
-
-active=$(systemctl list-units --plain --no-legend --full --state=active 'yeet-sysupdate@*.timer')
-while read -r unit rest; do
-    [[ -n $unit ]] || continue
-    if [[ ! -v wanted[$unit] ]]; then
-        systemctl stop "$unit"
+wants=/etc/systemd/system/timers.target.wants
+valid_link() {
+    local name=${1##*/}
+    [[ -L $1 && $(readlink "$1") == /usr/lib/systemd/system/yeet-sysupdate@.timer ]] &&
+        [[ $name =~ ^yeet-sysupdate@[a-zA-Z0-9][a-zA-Z0-9.-]*\.timer$ && ${#name} -le 253 ]]
+}
+active=$(systemctl list-units --full --plain --no-legend --state=active,activating 'yeet-sysupdate@*.timer')
+while read -r timer _; do
+    if [[ -n $timer ]] && ! valid_link "$wants/$timer"; then
+        systemctl stop "$timer"
     fi
 done <<< "$active"
-for unit in "${!wanted[@]}"; do
-    systemctl start "$unit"
+for link in "$wants"/yeet-sysupdate@*.timer; do
+    if valid_link "$link"; then
+        systemctl start "${link##*/}"
+    fi
 done
