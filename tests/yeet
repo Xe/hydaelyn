@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/links"
+cat > "$work/systemctl" <<'MOCK'
+#!/usr/bin/env bash
+echo "$*" >> "$LOG"
+if [[ $1 == list-units ]]; then
+    echo 'yeet-sysupdate@removed.timer loaded active waiting'
+fi
+MOCK
+chmod +x "$work/systemctl"
+ln -s /usr/lib/systemd/system/yeet-sysupdate@.timer "$work/links/yeet-sysupdate@app-v1.2.timer"
+ln -s /wrong "$work/links/yeet-sysupdate@wrong.timer"
+ln -s /usr/lib/systemd/system/yeet-sysupdate@.timer "$work/links/yeet-sysupdate@bad_name.timer"
+sed "s|/etc/systemd/system/timers.target.wants|$work/links|" mkosi.extra/usr/libexec/hydaelyn-yeet-timers > "$work/helper"
+PATH="$work:$PATH" LOG="$work/log" bash "$work/helper"
+grep -Fxq 'daemon-reload' "$work/log"
+grep -Fxq 'stop yeet-sysupdate@removed.timer' "$work/log"
+[[ $(grep '^start ' "$work/log") == 'start yeet-sysupdate@app-v1.2.timer' ]]

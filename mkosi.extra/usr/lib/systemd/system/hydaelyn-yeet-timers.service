@@ -1,6 +1,6 @@
 [Unit]
 Description=Apply Yeet update timers from bootstrap confexts
-After=systemd-confext.service hydaelyn-fleet-bootstrap.service
+After=systemd-confext.service hydaelyn-fleet-bootstrap.service hydaelyn-provision.service
 
 [Service]
 Type=oneshot

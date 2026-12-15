@@ -95,13 +95,27 @@ printf '<3>%s\n' "$measurement" > /dev/kmsg
 SCRIPT
 chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory"
 ln -s ../hydaelyn-idle-memory.service "$unit_dir/multi-user.target.wants/"
+# Reuse mkosi's package cache when the Arch archive stalls mid-download.
+build_fixture() {
+    local attempt
+    for attempt in 1 2 3; do
+        if scripts/build "$1" "$origin" "$work/trust.gpg" "$work/fleet.gpg" 2>&1 | tee "$work/build.log"; then
+            return 0
+        fi
+        if (( attempt == 3 )) || ! grep -Eq 'failed retrieving file .* from archive.archlinux.org .*Operation too slow' "$work/build.log"; then
+            return 1
+        fi
+        echo "Arch archive download stalled. Retrying $1." >&2
+        sleep "$((attempt * 10))"
+    done
+}
 for version in "$smoke" "$candidate"; do
-    scripts/build "$version" "$origin" "$work/trust.gpg" "$work/fleet.gpg"
+    build_fixture "$version"
 done
 mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
 printf '#!/usr/bin/bash\nexit 1\n' > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
 chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
-scripts/build "$failed" "$origin" "$work/trust.gpg" "$work/fleet.gpg"
+build_fixture "$failed"
 
 mv "$HYDAELYN_OUTPUT_DIR/$smoke/install/hydaelyn_$smoke.qcow2" "$common/boot.qcow2"
 sign_base() {

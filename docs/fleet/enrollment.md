@@ -102,8 +102,8 @@ hostname: hydaelyn-example-01
 fleet_url: https://hydaelyn.xeiaso.net/img/devel/fleets/example
 ```
 
-The native format requires `version: 1` and at least one of `hostname` or
-`fleet_url`. Hydaelyn uses `vendor-data` as a fallback for either field.
+The native format requires `version: 1` and at least one of `hostname`,
+`fleet_url`, `confexts`, or `sysexts`. Hydaelyn uses `vendor-data` as a fallback for each field.
 If both files omit the hostname, Hydaelyn uses `local-hostname` from `meta-data`.
 An explicit `systemd.hostname=` kernel parameter takes priority.
 
@@ -136,6 +136,48 @@ For provisioning errors, run
 
 Publish a higher CalVer to update the fleet. Hydaelyn checks daily. To check
 immediately, run `systemctl start hydaelyn-fleet-update.service`.
+
+### Merge extensions on first boot
+
+Put these lists in trusted instance user data. They work with both
+`#cloud-config` and native version 1 YAML. You can omit either list.
+You do not need a fleet URL.
+
+```yaml
+#cloud-config
+confexts:
+  - https://updates.example.org/stable/bootstrap/ingressd/amd64/ingressd-updates.raw
+sysexts:
+  - https://updates.example.org/tools.raw
+```
+
+Use a mapping to change the installed filename or check a digest.
+Both `name` and `sha256` are optional. Replace the example digest with
+the SHA-256 value from a trusted source.
+
+```yaml
+#cloud-config
+sysexts:
+  - url: https://updates.example.org/tools_v1_amd64.raw
+    name: tools
+    sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+```
+
+Without a digest, you trust the HTTPS server to supply system files and
+signing keys. The Yeet channel signature does not authenticate its bootstrap.
+
+Hydaelyn downloads all images before it merges them. It stores confexts
+in `/var/lib/confexts/` and sysexts in `/var/lib/extensions/`. The
+filename must match the image's extension release name. Hydaelyn reserves
+`fleet.raw` for enrollment.
+
+After a successful first run, Hydaelyn records `/var/lib/hydaelyn/extensions-provisioned`,
+even if both lists were empty. Later boots use the installed images and
+ignore list changes. A failed download or merge allows another attempt.
+
+A Yeet bootstrap with a timer link schedules hourly downloads. Check the
+example timer with `systemctl is-active yeet-sysupdate@ingressd.timer`.
+The timer stages updates without activating them.
 
 ### Enroll with a local disk
 

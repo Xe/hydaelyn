@@ -4,14 +4,19 @@ set -euo pipefail
 # The initial boot transaction can predate the bootstrap confext merge.
 systemctl daemon-reload
 wants=/etc/systemd/system/timers.target.wants
+valid_link() {
+    local name=${1##*/}
+    [[ -L $1 && $(readlink "$1") == /usr/lib/systemd/system/yeet-sysupdate@.timer ]] &&
+        [[ $name =~ ^yeet-sysupdate@[a-zA-Z0-9][a-zA-Z0-9.-]*\.timer$ && ${#name} -le 253 ]]
+}
 active=$(systemctl list-units --full --plain --no-legend --state=active,activating 'yeet-sysupdate@*.timer')
 while read -r timer _; do
-    if [[ -n $timer && ! -L $wants/$timer ]]; then
+    if [[ -n $timer ]] && ! valid_link "$wants/$timer"; then
         systemctl stop "$timer"
     fi
 done <<< "$active"
 for link in "$wants"/yeet-sysupdate@*.timer; do
-    if [[ -L $link ]]; then
+    if valid_link "$link"; then
         systemctl start "${link##*/}"
     fi
 done

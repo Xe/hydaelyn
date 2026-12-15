@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 use serde::{Deserialize, de::DeserializeOwned};
 
-use crate::Result;
+use crate::{Result, extensions::Image};
 
 const FLEET_URL_PATH: &str = "/var/lib/hydaelyn/fleet-seed-url";
 
@@ -17,6 +17,8 @@ static FLEET_URL: LazyLock<Regex> = LazyLock::new(|| {
 pub struct Config {
     pub hostname: Option<String>,
     pub fleet_url: Option<String>,
+    pub confexts: Option<Vec<Image>>,
+    pub sysexts: Option<Vec<Image>>,
 }
 
 #[derive(Deserialize)]
@@ -25,10 +27,14 @@ struct NativeConfig {
     version: u32,
     hostname: Option<String>,
     fleet_url: Option<String>,
+    confexts: Option<Vec<Image>>,
+    sysexts: Option<Vec<Image>>,
 }
 
 #[derive(Deserialize)]
 struct CloudConfig {
+    confexts: Option<Vec<Image>>,
+    sysexts: Option<Vec<Image>>,
     hostname: Option<String>,
     #[serde(default)]
     write_files: Vec<CloudFile>,
@@ -65,6 +71,8 @@ pub fn resolve(user: &str, vendor: &str, metadata: &str) -> Result<Config> {
     validate(Config {
         hostname: user.hostname.or(vendor.hostname).or(hostname),
         fleet_url: user.fleet_url.or(vendor.fleet_url),
+        confexts: user.confexts.or(vendor.confexts),
+        sysexts: user.sysexts.or(vendor.sysexts),
     })
 }
 
@@ -83,7 +91,11 @@ fn validate(config: Config) -> Result<Config> {
     let Config {
         hostname,
         fleet_url,
+        ..
     } = &config;
+    for images in [&config.confexts, &config.sysexts].into_iter().flatten() {
+        crate::extensions::validate(images)?;
+    }
     if let Some(hostname) = hostname
         && !valid_hostname(hostname)
     {
@@ -125,12 +137,21 @@ fn parse_config(input: &str) -> Result<Config> {
     if input.version != 1 {
         return Err("Expected native provisioning format version 1.".into());
     }
-    if input.hostname.is_none() && input.fleet_url.is_none() {
-        return Err("Set hostname or fleet_url in the native provisioning config.".into());
+    if input.hostname.is_none()
+        && input.fleet_url.is_none()
+        && input.confexts.is_none()
+        && input.sysexts.is_none()
+    {
+        return Err(
+            "Set hostname, fleet_url, confexts or sysexts in the native provisioning config."
+                .into(),
+        );
     }
     Ok(Config {
         hostname: input.hostname,
         fleet_url: input.fleet_url,
+        confexts: input.confexts,
+        sysexts: input.sysexts,
     })
 }
 
@@ -175,6 +196,8 @@ fn parse_cloud_config(input: &str) -> Result<Config> {
 
     Ok(Config {
         hostname: config.hostname,
+        confexts: config.confexts,
+        sysexts: config.sysexts,
         fleet_url,
     })
 }
