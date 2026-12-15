@@ -1,12 +1,13 @@
 [Unit]
 Description=Read Hydaelyn provisioning data
-After=systemd-udevd.service systemd-tmpfiles-setup.service hydaelyn-enroll.service systemd-networkd.service
+Wants=network-online.target
+After=network-online.target systemd-confext.service systemd-sysext.service systemd-udevd.service systemd-tmpfiles-setup.service hydaelyn-enroll.service systemd-networkd.service
 RequiresMountsFor=/var/lib/hydaelyn
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-TimeoutStartSec=45s
+TimeoutStartSec=15min
 RuntimeDirectory=hydaelyn-provision
 RuntimeDirectoryMode=0700
 PrivateMounts=yes

@@ -1,4 +1,5 @@
 mod cloud;
+mod extensions;
 mod seed;
 
 use std::error::Error;
@@ -41,9 +42,10 @@ fn provision() -> Result<()> {
         (cloud::fetch(provider)?, provider.name())
     } else {
         println!("No CIDATA seed or supported cloud platform found.");
-        return Ok(());
+        (seed::Config::default(), "no seed")
     };
 
+    extensions::install(&config)?;
     if let Some(hostname) = config.hostname
         && !kernel_sets_hostname(&cmdline)
     {
