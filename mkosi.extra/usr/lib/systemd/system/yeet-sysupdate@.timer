@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the Yeet %i channel hourly
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

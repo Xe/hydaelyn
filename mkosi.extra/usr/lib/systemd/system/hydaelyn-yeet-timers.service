@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply Yeet timer links
+Requires=systemd-confext.service
+After=systemd-confext.service hydaelyn-provision.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/hydaelyn-yeet-timers
+
+[Install]
+WantedBy=multi-user.target

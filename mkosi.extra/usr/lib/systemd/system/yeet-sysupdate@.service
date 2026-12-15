@@ -1,0 +1,12 @@
+[Unit]
+Description=Stage signed Yeet images for %i
+Wants=network-online.target
+After=network-online.target systemd-confext.service hydaelyn-yeet-timers.service
+AssertFileNotEmpty=/etc/yeet/keys/%i.gpg
+AssertFileNotEmpty=/etc/sysupdate.%i.d/10-image.transfer
+
+[Service]
+Type=oneshot
+StateDirectory=yeet/%i
+Environment=SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/%i.gpg
+ExecStart=/usr/lib/systemd/systemd-sysupdate --component=%i update

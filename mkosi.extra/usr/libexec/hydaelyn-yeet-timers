@@ -1,0 +1,27 @@
+#!/usr/bin/bash
+set -euo pipefail
+export LC_ALL=C
+
+systemctl daemon-reload
+declare -A wanted=()
+for link in /etc/systemd/system/timers.target.wants/yeet-sysupdate@*.timer; do
+    [[ -L $link ]] || continue
+    [[ $(readlink "$link") == /usr/lib/systemd/system/yeet-sysupdate@.timer ]] || continue
+    unit=${link##*/}
+    [[ $unit =~ ^yeet-sysupdate@([A-Za-z0-9][A-Za-z0-9.-]*)\.timer$ ]] || continue
+    component=${BASH_REMATCH[1]}
+    service=yeet-sysupdate@$component.service
+    (( ${#service} <= 255 )) || continue
+    wanted[$unit]=1
+done
+
+active=$(systemctl list-units --plain --no-legend --full --state=active 'yeet-sysupdate@*.timer')
+while read -r unit rest; do
+    [[ -n $unit ]] || continue
+    if [[ ! -v wanted[$unit] ]]; then
+        systemctl stop "$unit"
+    fi
+done <<< "$active"
+for unit in "${!wanted[@]}"; do
+    systemctl start "$unit"
+done
