@@ -1,0 +1,5 @@
+version: 1
+hostname: scaeva
+fleet_url: https://hydaelyn.xeiaso.net/fleet/xe
+confexts:
+  - https://files.xeiaso.net/pkg/sysupdate/stable/bootstrap/ingressd/amd64/ingressd-updates.raw
