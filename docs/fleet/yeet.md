@@ -56,7 +56,42 @@ empty bootstrap files fail the start. Check the journal for download or
 verification failures. The timer retries on its next firing. For slow channels,
 ship a fleet service drop-in overriding `TimeoutStartSec=30min`.
 
-Deploy and health-check the staged payload separately. The default transfer
+By default, deploy and health-check the staged payload separately. The default transfer
 keeps two versions. Copy active and rollback images outside staging before
 attaching a portable service or activating an extension. Cleanup can break a
 symlink into staging. The update service never activates workloads or reboots.
+
+## Activate a system extension after staging
+
+First deploy a Hydaelyn image that includes `/usr/lib/yeet/activate-sysext`.
+For a system extension that supplies files under `/usr`, include this drop-in
+in the trusted bootstrap or fleet confext. Use a unique component name that
+matches the image's `extension-release.<component>` file.
+
+`/etc/systemd/system/yeet-sysupdate@ingressd.service.d/activation.conf`
+
+```ini
+[Service]
+ExecStartPost=/usr/lib/yeet/activate-sysext %i
+```
+
+After you apply the confext and reload systemd, run these checks as root.
+
+```sh
+systemctl start yeet-sysupdate@ingressd.service
+systemd-sysext status
+grep -Fx ingressd /usr/.systemd-sysext/extensions
+```
+
+The helper copies the staged image to `/var/lib/extensions/ingressd.raw`
+with an atomic rename. It keeps the previous image as `ingressd.raw.previous`.
+Reserve both paths for Yeet. The helper refuses to replace a symlink.
+It skips the refresh if the same image is already merged.
+
+If refresh fails, the extension is missing from the merged list, or systemd
+cannot reload its units, the helper restores the previous image and refreshes
+again. On first install it removes the failed image. Check the update service
+journal if rollback fails. The staged image remains available for the next run.
+
+Configure, restart and health-check the daemon separately. Removing the
+drop-in stops future activations and leaves the installed image in place.
