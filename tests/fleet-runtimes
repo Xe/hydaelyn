@@ -32,3 +32,12 @@ bash "$work/install"
 bash "$work/install"
 [[ $(cat "$work/downloads") == $'gvx\ngvisor\ngvx' ]]
 [[ $(wc -l < "$work/refreshes") == 2 ]]
+
+# A local override must only queue one instance, even with both files present.
+mkdir -p "$work"/{etc/eulogia,var/lib/eulogia/conf}
+touch "$work"/{etc/eulogia,var/lib/eulogia/conf}/web.hcl "$work/etc/eulogia/bad@name.hcl"
+touch "$work/etc/eulogia/conf.hcl"
+sed 's|/etc/eulogia|"$work"/etc/eulogia|g;s|/var/lib/eulogia|"$work"/var/lib/eulogia|g' mkosi.extra/usr/libexec/eulogia-start > "$work/start"
+systemctl() { echo "$*"; }
+export -f systemctl
+[[ $(bash "$work/start") == '--no-block start eulogia@web.service' ]]

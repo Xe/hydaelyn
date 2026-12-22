@@ -1,0 +1,21 @@
+[Unit]
+Description=Eulogia container %i
+Wants=network-online.target
+After=network-online.target systemd-confext.service systemd-sysext.service hydaelyn-fleet-runtimes.service
+ConditionFileIsExecutable=/usr/bin/rungvx
+
+[Service]
+Type=exec
+DynamicUser=yes
+RuntimeDirectory=eulogia/%i
+StateDirectory=eulogia/%i
+CacheDirectory=eulogia/%i
+RuntimeDirectoryMode=0700
+StateDirectoryMode=0700
+CacheDirectoryMode=0700
+Environment=HOME=/run/eulogia/%i
+ExecStart=/usr/bin/eulogia %i
+ExecStop=-/usr/bin/rungvx stop -S /run/eulogia/%i/control.sock -time 10s
+TimeoutStopSec=30s
+Restart=on-failure
+RestartSec=10s

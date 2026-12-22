@@ -1,0 +1,11 @@
+[Unit]
+Description=Start configured Eulogia services
+After=hydaelyn-fleet-runtimes.service hydaelyn-provision.service systemd-confext.service systemd-sysext.service
+ConditionFileIsExecutable=/usr/bin/rungvx
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/eulogia-start
+
+[Install]
+WantedBy=multi-user.target

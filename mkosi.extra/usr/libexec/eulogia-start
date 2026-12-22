@@ -1,0 +1,17 @@
+#!/usr/bin/bash
+set -euo pipefail
+export LC_ALL=C
+shopt -s nullglob
+declare -A units=()
+for file in /etc/eulogia/*.hcl /var/lib/eulogia/conf/*.hcl; do
+    name=${file##*/}
+    name=${name%.hcl}
+    if [[ $name == conf || ! $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$ ]]; then
+        echo "Skipping invalid Eulogia service name: $file" >&2
+        continue
+    fi
+    units[eulogia@$name.service]=1
+done
+if (( ${#units[@]} )); then
+    systemctl --no-block start "${!units[@]}"
+fi
