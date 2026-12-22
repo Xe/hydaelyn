@@ -17,6 +17,8 @@ on:
           - k3s
           - tailscale
           - debug
+          - gvx
+          - gvisor
       version:
         description: Override the UTC CalVer for an extension-only release
         required: false
@@ -169,7 +171,7 @@ jobs:
                 scripts/build "${PUBLIC_ORIGIN%/}/${PUBLISH_PREFIX%/}" \
                   "$GNUPGHOME/release.gpg" "$GNUPGHOME/fleet.gpg"
               fi
-              for component in k3s tailscale debug; do
+              for component in k3s tailscale debug gvx gvisor; do
                 if [[ $COMPONENT == full || $COMPONENT == "$component" ]]; then
                   "scripts/build-$component"
                 fi

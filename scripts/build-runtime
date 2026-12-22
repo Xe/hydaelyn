@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+component=${0##*build-}
+version=$(scripts/version "$@")
+case $component in
+    gvx|gvisor) ;;
+    *) echo "Use scripts/build-gvx or scripts/build-gvisor" >&2; exit 2 ;;
+esac
+upstream=$(< "extensions/$component/version")
+mkdir -p mkosi.work
+work=$(mktemp -d "$PWD/mkosi.work/$component.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+tree=$work/tree
+mkdir "$tree"
+cp -a "extensions/$component/usr" "$tree/"
+case $component in
+    gvx)
+        package=rungvx-$upstream-linux-amd64
+        file=$package.tar.gz
+        url=https://github.com/gfire-sigs/gvx/releases/download/$upstream/$file
+        source=${GVX_ARCHIVE:-}
+        ;;
+    gvisor)
+        file=gvisor.tar.zstd
+        url=https://storage.googleapis.com/gvisor/releases/release/$upstream/x86_64/$file
+        source=${GVISOR_ARCHIVE:-}
+        ;;
+esac
+if [[ -n $source ]]; then
+    cp "$source" "$work/$file"
+else
+    curl -fsSL --retry 3 "$url" -o "$work/$file"
+fi
+(cd "$work" && sha256sum --check --strict "$OLDPWD/extensions/$component/SHA256SUMS")
+if [[ $component == gvx ]]; then
+    tar -xzf "$work/$file" -C "$work" "$package/rungvx" "$package/LICENSE" "$package/THIRD_PARTY_LICENSES.txt"
+    install -Dm755 "$work/$package/rungvx" "$tree/usr/bin/rungvx"
+    install -Dm644 -t "$tree/usr/share/licenses/gvx" "$work/$package/"{LICENSE,THIRD_PARTY_LICENSES.txt}
+else
+    mkdir -p "$tree/usr/bin"
+    tar --zstd -xf "$work/$file" -C "$tree/usr/bin" runsc containerd-shim-runsc-v1 gvisor-bin
+fi
+dest="${HYDAELYN_OUTPUT_DIR:-dist}/$version/$component"
+mkdir -p "$dest"
+timestamp=$(date -u --date="${version:1:4}-${version:6:2}-${version:9:2}" +%s)
+mkfs.erofs -d0 -zzstd --workers=2 -T "$timestamp" --all-root "$dest/${component}_$version.raw" "$tree"
