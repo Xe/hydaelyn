@@ -41,3 +41,14 @@ sed 's|/etc/eulogia|"$work"/etc/eulogia|g;s|/var/lib/eulogia|"$work"/var/lib/eul
 systemctl() { echo "$*"; }
 export -f systemctl
 [[ $(bash "$work/start") == '--no-block start eulogia@web.service' ]]
+
+# Include inactive caches. Never request removal of named volumes or tagged images.
+mkdir -p "$work/cache/"{web,old}
+sed 's|/var/cache/eulogia|"$work/cache"|;s|/usr/bin/rungvx|rungvx|' mkosi.extra/usr/libexec/eulogia-prune > "$work/prune"
+rungvx() {
+    echo "$*" >> "$work/pruned"
+    [[ $5 != "$work/cache/old" ]]
+}
+export -f rungvx
+if bash "$work/prune"; then exit 1; fi
+printf 'system prune -f -cache-dir %s\n' "$work/cache/"{old,web} | diff - "$work/pruned"

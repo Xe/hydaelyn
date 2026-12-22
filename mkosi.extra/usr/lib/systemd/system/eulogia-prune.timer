@@ -1,0 +1,10 @@
+[Unit]
+Description=Prune Eulogia caches weekly
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=30min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

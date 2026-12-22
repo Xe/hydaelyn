@@ -117,3 +117,19 @@ Stop the service before you copy the volume for a backup.
 For `web`, systemd keeps cached images under
 `/var/cache/eulogia/web`. The stop command uses `/run/eulogia/web/control.sock`.
 gvx allows the guest ten seconds to exit before it sends SIGKILL.
+
+## Weekly cache cleanup
+
+`eulogia-prune.timer` runs weekly with a random delay of up to 30 minutes.
+If the node misses a run, systemd schedules it after the timer starts again.
+The job runs `rungvx system prune -f` for each service cache under
+`/var/cache/eulogia`, including caches from retired services.
+It keeps tagged images and persistent volumes.
+
+Check the next run, start a cleanup manually, or read the log.
+
+```sh
+systemctl list-timers eulogia-prune.timer
+run0 systemctl start eulogia-prune.service
+run0 journalctl -u eulogia-prune.service
+```

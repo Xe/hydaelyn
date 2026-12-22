@@ -1,0 +1,10 @@
+#!/usr/bin/bash
+set -euo pipefail
+shopt -s nullglob
+failed=0
+for cache in /var/cache/eulogia/*; do
+    [[ -d $cache ]] || continue
+    echo "Pruning $cache"
+    /usr/bin/rungvx system prune -f -cache-dir "$cache" || failed=1
+done
+exit "$failed"

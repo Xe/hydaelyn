@@ -6,6 +6,7 @@ enable hydaelyn-enroll.service
 enable hydaelyn-fleet-bootstrap.service
 enable hydaelyn-fleet-runtimes.service
 enable eulogia-start.service
+enable eulogia-prune.timer
 enable hydaelyn-fleet-extensions.service
 enable hydaelyn-yeet-timers.service
 enable hydaelyn-fleet-tailscale.service
