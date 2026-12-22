@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tests/sudo-wrapper
 tests/yeet
+tests/fleet-runtimes
 
 while IFS= read -r script; do
     bash -n "$script"
@@ -44,10 +45,13 @@ from pathlib import Path
 
 work = Path(sys.argv[1])
 keys = [(work / "fleet-key.pub").read_text().strip()]
-build = runpy.run_path("scripts/build-fleet")["build_records"]
+build = runpy.run_path("scripts/build-fleet")["build_fleet"]
 admin = {"name": "alice", "uid": 20000, "keys": keys, "admin": True}
 user = {"name": "bob", "uid": 20001, "keys": keys}
 build(work, [admin, user])
+build(work / "runtime", {"users": [admin], "extensions": ["gvx", "gvisor"]})
+for name in ("gvx", "gvisor"):
+    assert (work / "runtime/etc/hydaelyn/extensions" / name).is_file()
 records = work / "etc/userdb"
 assert (records / "alice:systemd-journal.membership").is_file()
 assert not (records / "bob:systemd-journal.membership").exists()

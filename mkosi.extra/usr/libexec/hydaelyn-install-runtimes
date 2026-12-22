@@ -1,0 +1,26 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+refresh=false
+failed=0
+for name in gvx gvisor; do
+    [[ -e /etc/hydaelyn/extensions/$name ]] || continue
+    active=/var/lib/extensions/$name.raw
+    staged=/var/lib/hydaelyn/$name-staged
+    if [[ ! -f $active ]]; then
+        install -d -m 0755 /var/lib/extensions "$staged"
+        if ! /usr/lib/systemd/systemd-sysupdate --component="$name" update || [[ ! -f $staged/current ]]; then
+            echo "Could not install $name" >&2
+            failed=1
+            continue
+        fi
+        ln -sfnT "$staged/current" "$active"
+        refresh=true
+    elif [[ ! -f /usr/lib/extension-release.d/extension-release.$name ]]; then
+        refresh=true
+    fi
+done
+if $refresh; then
+    systemd-sysext refresh
+fi
+exit "$failed"
