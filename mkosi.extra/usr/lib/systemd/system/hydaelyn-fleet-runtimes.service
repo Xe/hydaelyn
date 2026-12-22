@@ -1,0 +1,15 @@
+[Unit]
+Description=Install container runtimes selected by the fleet
+Wants=network-online.target
+After=network-online.target systemd-sysext.service systemd-confext.service hydaelyn-fleet-bootstrap.service
+Before=hydaelyn-fleet-extensions.service hydaelyn-fleet-tailscale.service hydaelyn-k3s-on-boot.service hydaelyn-k3s.service
+ConditionPathExists=|/etc/hydaelyn/extensions/gvx
+ConditionPathExists=|/etc/hydaelyn/extensions/gvisor
+
+[Service]
+Type=oneshot
+TimeoutStartSec=25min
+ExecStart=/usr/libexec/hydaelyn-install-runtimes
+
+[Install]
+WantedBy=multi-user.target

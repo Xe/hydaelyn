@@ -1,0 +1,14 @@
+[Unit]
+Description=Prune unused gvx data from Eulogia caches
+After=systemd-sysext.service hydaelyn-fleet-runtimes.service
+ConditionFileIsExecutable=/usr/bin/rungvx
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/eulogia-prune
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ReadWritePaths=-/var/cache/eulogia -/var/cache/private/eulogia

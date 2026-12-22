@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export work
+mkdir -p "$work/etc/hydaelyn/extensions" "$work/usr/lib/extension-release.d"
+touch "$work/etc/hydaelyn/extensions/"{gvx,gvisor}
+sed -e 's|/usr/lib/systemd/systemd-sysupdate|update_runtime|g' \
+    -e 's|/etc/|$work/etc/|g;s|/var/|$work/var/|g;s|/usr/|$work/usr/|g' \
+    -e 's|systemd-sysext refresh|refresh_extensions|' \
+    mkosi.extra/usr/libexec/hydaelyn-install-runtimes > "$work/install"
+update_runtime() {
+    local component=${1#--component=}
+    echo "$component" >> "$work/downloads"
+    [[ $component != gvx || -e $work/retry ]] || return 1
+    touch "$work/var/lib/hydaelyn/$component-staged/current"
+}
+refresh_extensions() {
+    echo refresh >> "$work/refreshes"
+    for link in "$work/var/lib/extensions/"*.raw; do
+        local file=${link##*/}
+        touch "$work/usr/lib/extension-release.d/extension-release.${file%.raw}"
+    done
+}
+export -f update_runtime refresh_extensions
+if bash "$work/install"; then exit 1; fi
+[[ -f $work/var/lib/extensions/gvisor.raw && ! -e $work/var/lib/extensions/gvx.raw ]]
+touch "$work/retry"
+bash "$work/install"
+[[ -f $work/var/lib/extensions/gvx.raw ]]
+bash "$work/install"
+[[ $(cat "$work/downloads") == $'gvx\ngvisor\ngvx' ]]
+[[ $(wc -l < "$work/refreshes") == 2 ]]
+
+# A local override must only queue one instance, even with both files present.
+mkdir -p "$work"/{etc/eulogia,var/lib/eulogia/conf}
+touch "$work"/{etc/eulogia,var/lib/eulogia/conf}/web.hcl "$work/etc/eulogia/bad@name.hcl"
+touch "$work/etc/eulogia/conf.hcl"
+sed 's|/etc/eulogia|"$work"/etc/eulogia|g;s|/var/lib/eulogia|"$work"/var/lib/eulogia|g' mkosi.extra/usr/libexec/eulogia-start > "$work/start"
+systemctl() { echo "$*"; }
+export -f systemctl
+[[ $(bash "$work/start") == '--no-block start eulogia@web.service' ]]
+
+# Include inactive caches. Never request removal of named volumes or tagged images.
+mkdir -p "$work/cache/"{web,old}
+sed 's|/var/cache/eulogia|"$work/cache"|;s|/usr/bin/rungvx|rungvx|' mkosi.extra/usr/libexec/eulogia-prune > "$work/prune"
+rungvx() {
+    echo "$*" >> "$work/pruned"
+    [[ $5 != "$work/cache/old" ]]
+}
+export -f rungvx
+if bash "$work/prune"; then exit 1; fi
+printf 'system prune -f -cache-dir %s\n' "$work/cache/"{old,web} | diff - "$work/pruned"

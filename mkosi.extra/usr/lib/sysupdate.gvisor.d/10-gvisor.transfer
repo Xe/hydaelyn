@@ -1,0 +1,12 @@
+[Source]
+Type=url-file
+Path=@UPDATE_URL@/gvisor
+MatchPattern=gvisor_@v.raw
+
+[Target]
+Type=regular-file
+Path=/var/lib/hydaelyn/gvisor-staged
+MatchPattern=gvisor_@v.raw
+CurrentSymlink=/var/lib/hydaelyn/gvisor-staged/current
+InstancesMax=2
+Mode=0644

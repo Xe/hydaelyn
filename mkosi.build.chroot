@@ -10,7 +10,7 @@ if [[ $WITH_TESTS == 1 ]]; then
     cargo test --locked --workspace --target "$target"
 fi
 cargo build --release --locked --workspace --target "$target"
-for name in hydaelyn-provision hydaelyn-grow-state; do
+for name in hydaelyn-provision hydaelyn-grow-state eulogia; do
     binary="$CARGO_TARGET_DIR/$target/release/$name"
     segments=$(LC_ALL=C readelf --program-headers --wide "$binary")
     dynamic=$(LC_ALL=C readelf --dynamic --wide "$binary")
@@ -18,5 +18,7 @@ for name in hydaelyn-provision hydaelyn-grow-state; do
         echo "$name must be statically linked." >&2
         exit 1
     fi
-    install -Dm0755 "$binary" "$DESTDIR/usr/libexec/$name"
+    directory=libexec
+    if [[ $name == eulogia ]]; then directory=bin; fi
+    install -Dm0755 "$binary" "$DESTDIR/usr/$directory/$name"
 done

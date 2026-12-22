@@ -64,7 +64,7 @@ full OpenSSH public key.
 `automatic_reboots` defaults to `false`. With `true`, the VM reboots after it
 successfully stages a new base update. Each VM follows its own update timer.
 
-`extensions` accepts `["tailscale"]`, `["k3s"]`, or both names. It defaults to
+`extensions` accepts any combination of `tailscale`, `k3s`, `gvx`, and [`gvisor`](../extensions/runtimes.md). It defaults to
 an empty list. Nodes install the selected extensions from the signed release feed.
 
 Tailscale starts automatically. Run `run0 tailscale up` on each new node to
