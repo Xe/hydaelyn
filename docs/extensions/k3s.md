@@ -32,3 +32,5 @@ minor-version update.
 The base kernel has NFSv3 and NFSv4 modules. Host mounts and built-in Kubernetes
 NFS volumes need `mount.nfs` from `nfs-utils`. Supply it through a separate
 system extension on nodes that mount NFS.
+
+To isolate selected pods, [add a gVisor RuntimeClass](runtimes.md#configure-k3s).
