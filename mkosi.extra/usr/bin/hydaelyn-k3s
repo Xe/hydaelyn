@@ -32,6 +32,8 @@ case ${1:-} in
         active=/var/lib/extensions/k3s.raw
         previous=$(readlink "$active" || true)
         if [[ $previous == "$image" ]] && systemctl is-active --quiet hydaelyn-k3s.service; then
+            grep -Fxq k3s /usr/.systemd-sysext/extensions
+            /usr/libexec/hydaelyn-k3s --verify
             exit 0
         fi
         tmp=$(mktemp -d "$state/k3s-images/.stage.XXXXXXXX")
@@ -47,6 +49,7 @@ case ${1:-} in
         if [[ -n $previous ]]; then systemctl stop hydaelyn-k3s.service; fi
         switch_image "$image"
         if ! systemd-sysext refresh ||
+           ! grep -Fxq k3s /usr/.systemd-sysext/extensions ||
            ! systemctl daemon-reload ||
            ! systemctl start hydaelyn-k3s.service; then
             systemctl stop hydaelyn-k3s.service || true
