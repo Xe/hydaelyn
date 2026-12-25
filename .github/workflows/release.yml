@@ -126,6 +126,11 @@ jobs:
         run: |
           docker run --rm --privileged -v "$GITHUB_WORKSPACE:/src" -w /src \
             hydaelyn-builder tests/vm-smoke mkosi.work/smoke "$SMOKE_SCENARIO"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.scenario != 'enrollment'
+        with:
+          name: mounts-${{ matrix.scenario }}
+          path: mkosi.work/mounts-${{ matrix.scenario }}/
 
   build-release:
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')

@@ -95,6 +95,21 @@ printf '<3>%s\n' "$measurement" > /dev/kmsg
 SCRIPT
 chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-idle-memory"
 ln -s ../hydaelyn-idle-memory.service "$unit_dir/multi-user.target.wants/"
+# Audit short-lived helpers in the disposable guest. Keep arguments out of artifacts.
+mkdir -p "$unit_dir/sysinit.target.wants"
+cat > "$unit_dir/mount-trace.service" <<'UNIT'
+[Unit]
+Description=Trace smoke guest helper execution
+DefaultDependencies=no
+After=local-fs.target
+Before=hydaelyn-enroll.service sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/auditctl -a always,exit -F arch=b64 -S execve,execveat -k m1_exec
+UNIT
+ln -s ../mount-trace.service "$unit_dir/sysinit.target.wants/"
 # Reuse mkosi's package cache when the Arch archive stalls mid-download.
 build_fixture() {
     local attempt
@@ -109,9 +124,12 @@ build_fixture() {
         sleep "$((attempt * 10))"
     done
 }
-for version in "$smoke" "$candidate"; do
-    build_fixture "$version"
-done
+# Preserve the pre-M1 mount layout on the upgrade source only.
+install -Dm0644 tests/pre-m1.fstab "$HYDAELYN_EXTRA_TREE/etc/fstab"
+build_fixture "$smoke"
+rm "$HYDAELYN_EXTRA_TREE/etc/fstab"
+cc -Wall -Werror -O2 tests/mount-probe.c -o "$HYDAELYN_EXTRA_TREE/usr/libexec/mount-probe"
+build_fixture "$candidate"
 mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
 printf '#!/usr/bin/bash\nexit 1\n' > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
 chmod 0755 "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"

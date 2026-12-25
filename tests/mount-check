@@ -1,0 +1,69 @@
+#!/usr/bin/bash
+set -euo pipefail
+export LC_ALL=C
+protected() {
+    local opts flag
+    opts=$(findmnt -no OPTIONS -T "$1") || return 1
+    for flag in rw noexec nosuid nodev; do
+        [[ ,$opts, == *,$flag,* ]] || return 1
+    done
+}
+
+findmnt -R -o TARGET,SOURCE,FSTYPE,OPTIONS /
+systemctl --failed --no-pager
+for path in /tmp /var/tmp /home /var/home /var /run /dev/shm; do
+    flags=$(findmnt -no TARGET,VFS-OPTIONS -T "$path")
+    printf 'M1 %s %s\n' "$path" "$flags"
+    stat -Lc '%n %a %u:%g' "$path"
+    realpath "$path"
+done
+systemctl cat tmp.mount var.mount
+if [[ -e /usr/lib/systemd/system/mount-trace.service ]]; then
+    systemctl is-active --quiet mount-trace.service
+    auditctl -s
+    journalctl -b --no-pager -o cat | awk '/m1_exec/ && /exe=/ {
+        for (i=1; i<=NF; i++) if ($i ~ /^exe=/) print $i
+    }' | sort | uniq -c
+fi
+for pid in $(lsns -t mnt -no PID); do
+    [[ -r /proc/$pid/mountinfo ]] || continue
+    cat "/proc/$pid/cgroup" || continue
+    findmnt -N "$pid" -R -o TARGET,SOURCE,FSTYPE,OPTIONS / || [[ ! -d /proc/$pid ]]
+done
+for maps in /proc/[0-9]*/maps; do
+    if matches=$(awk '$2 ~ /x/ && $6 ~ /^\/(tmp|var|run|home|dev\/shm)\// {print $6}' "$maps" 2>/dev/null) && [[ -n $matches ]]; then
+        cat "${maps%/*}/cgroup" || continue
+        echo "$matches"
+    fi
+done
+[[ $1 == candidate ]] || exit 0
+[[ -z $(systemctl --failed --no-legend --no-pager) ]]
+getent ahostsv4 archive.archlinux.org
+journalctl -b -1 -n 1 --no-pager -o cat | grep -q .
+for path in /tmp /var/tmp /dev/shm; do
+    [[ $(stat -c %a "$path") == 1777 ]]
+done
+for path in /tmp /var/tmp /dev/shm /var/home/fleet-admin; do
+    protected "$path" || { echo "Missing required mount flags on $path" >&2; exit 1; }
+    runuser -u fleet-admin -- bash -es -- "$path" <<'USER'
+set -eu
+dir=$(mktemp -d "$1/m1.XXXXXXXX")
+trap 'rm -rf "$dir"' EXIT
+probe=/usr/libexec/mount-probe
+"$probe" allow /usr/bin/true
+cp /usr/bin/false "$dir/file"
+chmod 0755 "$dir/file"
+mv "$dir/file" "$dir/elf"
+"$probe" blocked "$dir/elf"
+rm "$dir/elf"
+echo 'exit 0' > "$dir/script"
+bash "$dir/script"
+USER
+done
+export -f protected
+unshare -m --propagation private bash -ec '
+    mount -o remount,bind,exec /tmp
+    findmnt -no OPTIONS -M /tmp
+    if protected /tmp; then exit 1; fi
+'
+protected /tmp
