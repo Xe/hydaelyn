@@ -124,7 +124,9 @@ boot() {
         printf '%s\n' "$uuid" > "$work/uuid.$index"
     fi
     qemu-system-x86_64 -nodefaults -no-user-config -machine "q35,accel=$accel" \
-        -m "$memory" -smp "$cores" -display none -monitor none -serial "file:$work/serial.$index" \
+        -m "$memory" -smp "$cores" -display none -monitor none \
+        -chardev "socket,id=console,path=$work/console.$index,server=on,wait=off,logfile=$work/serial.$index" \
+        -serial chardev:console \
         -uuid "$(< "$work/uuid.$index")" \
         -drive "if=pflash,format=raw,readonly=on,file=$firmware/OVMF_CODE${suffix:-}.fd" \
         -drive "if=pflash,format=raw,file=$work/vars.$index" \
@@ -203,9 +205,22 @@ if "$check_enrollment"; then
     wait "${pids[2]}" 2>/dev/null || true
     unset 'pids[2]'
 fi
+mount_evidence=$PWD/mkosi.work/mounts-$2
+mount_check() {
+    local stage=$1 key=$2
+    mkdir -p "$mount_evidence"
+    ssh_node 1 "$key" "run0 --pipe --no-ask-password bash -es -- ${stage%%-*}" \
+        < tests/mount-check > "$mount_evidence/$stage.log"
+    sed -n '/^M1 /p' "$mount_evidence/$stage.log" > "$mount_evidence/$stage.flags"
+    test -s "$mount_evidence/$stage.flags"
+}
 boot 1
 wait_for_ssh 1 "$admin"
 check_seed_enrollment 1 "$admin"
+if "$check_rollback"; then
+    sha256sum "$common/boot.qcow2"
+    mount_check baseline "$admin"
+fi
 [[ $(ssh_node 1 "$admin" sudo -nu root -- id -u) == 0 ]]
 ssh_node 1 "$admin" 'systemctl is-enabled hydaelyn-fleet-update.timer &&
     systemctl stop hydaelyn-fleet-update.timer'
@@ -425,13 +440,23 @@ if "$check_rollback" || "$check_k3s"; then
         reboot_node 2 "$admin"
         [[ $(guest_version 2 "$admin") == "$candidate" ]]
         cluster_ready
+        mount_check candidate-k3s "$rotated"
         ssh_node 1 "$rotated" "systemctl is-active tailscaled && tailscale version"
     fi
     if "$check_rollback"; then
+        mount_check candidate-first "$rotated"
+        for pass in 1 2; do
+            reboot_node 1 "$rotated"
+            [[ $(guest_version 1 "$rotated") == "$candidate" ]]
+            mount_check "candidate-$pass" "$rotated"
+            cmp "$mount_evidence/candidate-first.flags" "$mount_evidence/candidate-$pass.flags"
+        done
         # Boot the previous, still-installed image to check independent fleet state.
         ssh_node 1 "$rotated" "run0 --pipe --no-ask-password bootctl set-oneshot hydaelyn_$version.efi"
         reboot_node 1 "$rotated"
         [[ $(guest_version 1 "$rotated") == "$version" ]]
+        mount_check recovered "$rotated"
+        cmp "$mount_evidence/baseline.flags" "$mount_evidence/recovered.flags"
         if ssh_node 1 "$admin" true 2>/dev/null; then
             echo "OS rollback restored a revoked key." >&2
             exit 1
