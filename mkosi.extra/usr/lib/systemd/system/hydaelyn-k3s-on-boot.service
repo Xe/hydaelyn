@@ -1,7 +1,8 @@
 [Unit]
 Description=Start the installed K3s extension
+Requires=systemd-sysext.service
 After=systemd-sysext.service systemd-confext.service
-ConditionPathExists=/usr/lib/systemd/system/hydaelyn-k3s.service
+AssertPathExists=/usr/lib/systemd/system/hydaelyn-k3s.service
 ConditionPathExists=/etc/hydaelyn/k3s.yaml
 
 [Service]

@@ -1,5 +1,11 @@
 #!/usr/bin/bash
 set -euo pipefail
+bundle=/usr/lib/k3s/@VERSION@
+expected=$(sha256sum "$bundle/manifest")
+[[ ${expected%% *} == @DIGEST@ ]] || { echo "Wrong K3s manifest" >&2; exit 1; }
+actual=$(/usr/libexec/k3s-manifest "$bundle" | sha256sum)
+[[ ${actual%% *} == @DIGEST@ ]] || { echo "K3s runtime integrity check failed" >&2; exit 1; }
+if [[ ${1:-} == --verify ]]; then exit 0; fi
 IFS= read -r role < /etc/hydaelyn/k3s-role
 tokens=/var/lib/hydaelyn/k3s
 args=(--config /etc/hydaelyn/k3s.yaml --prefer-bundled-bin)

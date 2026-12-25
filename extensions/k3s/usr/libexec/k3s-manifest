@@ -1,0 +1,8 @@
+#!/usr/bin/bash
+set -euo pipefail
+export LC_ALL=C
+cd "$1"
+printf '%s linux/amd64\n' "${PWD##*/}"
+sha256sum ../../../bin/k3s
+find bin etc -printf '%m %y %p %l\n' | sort
+find bin etc -type f -print0 | sort -z | xargs -0 sha256sum

@@ -16,8 +16,53 @@ curl --fail --silent --show-error --location --retry 3 "$url/sha256sum-amd64.txt
     awk '$2 == "k3s" || $2 == "*k3s" {print; ++found} END {exit (found != 1)}' checksums > SHA256SUMS
     sha256sum --check --strict SHA256SUMS
 )
+[[ $upstream == v1.37.2+k3s1 && $(uname -m) == x86_64 ]]
+commit=f6973cb850e9b245585363d15bde80904ac862fd
+curl -fsSL --retry 3 "https://codeload.github.com/k3s-io/k3s/tar.gz/$commit" -o "$work/src.tgz"
+(
+    cd "$work"
+    sha256sum -c <<'SUMS'
+238dd2aa5137caa979f5efca4392bdc33fcd588eb614a67f400210e872f038c1  src.tgz
+265b3ee6a3198ef14033c63ef46cbb32370d83795199fb6d1b01f21575eddbda  k3s
+SUMS
+)
+mkdir "$work/src"
+tar xzf "$work/src.tgz" -C "$work/src" --strip-components=1
+patch --batch --fuzz=0 -d "$work/src" -p1 < extensions/k3s/launcher.patch
+(
+    cd "$work/src"
+    pkg=github.com/k3s-io/k3s/pkg/version
+    CGO_ENABLED=0 go build -mod=readonly -trimpath -tags urfave_cli_no_docs -buildvcs=false \
+        -ldflags "-s -w -X $pkg.Version=$upstream -X $pkg.GitCommit=${commit:0:8}" -o ../launcher ./cmd/k3s
+)
 cp -a extensions/k3s/usr "$work/usr"
-install -D -m 0755 "$work/k3s" "$work/usr/bin/k3s"
+install -D -m 0755 "$work/launcher" "$work/usr/bin/k3s"
+chmod +x "$work/k3s"
+K3S_DATA_DIR="$work/state" "$work/k3s" kubectl version --client
+bundle="$work/usr/lib/k3s/$upstream"
+mkdir -p "${bundle%/*}"
+mv "$(readlink "$work/state/data/current")" "$bundle"
+python3 - "$bundle" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+for path in root.rglob('*'):
+    if path.is_symlink():
+        if path.readlink().is_absolute() or not path.resolve(strict=True).is_relative_to(root):
+            sys.exit(f"Unsafe K3s link {path}")
+PY
+# The upstream detector normally rewrites its own links on first use.
+detector=$bundle/bin/aux/iptables-detect.sh
+grep -q '^xtables-set-mode.sh ' "$detector"
+sed -i '/^xtables-set-mode.sh /,$d' "$detector"
+cat >> "$detector" <<'SH'
+case "$mode" in nft|legacy) ;; *) exit 1 ;; esac
+name=${0##*/}
+exec "${0%/*}/${name%%-*}-$mode${name#*tables}" "$@"
+SH
+"$work/usr/libexec/k3s-manifest" "$bundle" > "$bundle/manifest"
+digest=$(sha256sum "$bundle/manifest")
+sed -i "s/@VERSION@/$upstream/g; s/@DIGEST@/${digest%% *}/g" "$work/usr/libexec/hydaelyn-k3s"
 dest="${HYDAELYN_OUTPUT_DIR:-dist}/$version/k3s"
 mkdir -p "$dest"
 tree=$(mktemp -d "$work/tree.XXXXXXXX")

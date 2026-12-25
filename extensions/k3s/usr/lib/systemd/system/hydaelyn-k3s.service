@@ -1,6 +1,7 @@
 [Unit]
 Description=K3s on Hydaelyn
 Wants=network-online.target
+Requires=systemd-sysext.service
 After=network-online.target systemd-confext.service systemd-sysext.service systemd-tmpfiles-setup.service
 ConditionPathExists=/etc/hydaelyn/k3s.yaml
 RequiresMountsFor=/var/lib/rancher
