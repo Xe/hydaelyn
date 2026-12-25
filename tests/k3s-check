@@ -1,0 +1,26 @@
+#!/usr/bin/bash
+set -euo pipefail
+systemctl is-active --quiet mount-trace.service
+/usr/libexec/hydaelyn-k3s --verify
+pid=$(systemctl show -p MainPID --value hydaelyn-k3s.service)
+exe=$(readlink "/proc/$pid/exe")
+echo "$exe"
+[[ $exe == /usr/lib/k3s/*/bin/k3s ]]
+findmnt -N "$pid" -R -o TARGET,SOURCE,FSTYPE,OPTIONS /
+if [[ $1 == candidate ]]; then
+    flags=$(findmnt -N "$pid" -no OPTIONS -M /var)
+    for flag in noexec nosuid nodev; do [[ ,$flags, == *,$flag,* ]]; done
+    probe=$(mktemp /var/m2.XXXXXXXX)
+    trap 'rm -f "$probe"' EXIT
+    install -m 0755 /usr/bin/false "$probe"
+    runuser -u fleet-admin -- /usr/libexec/mount-probe blocked "$probe"
+fi
+k3s crictl version
+auditctl -s | grep -Ex 'lost 0'
+journalctl -b --no-pager -o cat | awk '/m1_exec/ {
+    for (i=1; i<=NF; i++) if ($i ~ /^exe=/) print $i
+}' | sort | uniq -c | tee /run/k3s-execs
+grep -F '/usr/lib/k3s/' /run/k3s-execs
+if grep -E '/var/lib/rancher/k3s/data/|/(var|run|tmp|home)/.*/(k3s|containerd|runc|cni|flannel|bridge|host-local|portmap|loopback)' /run/k3s-execs; then
+    exit 1
+fi

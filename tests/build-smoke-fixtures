@@ -129,6 +129,9 @@ install -Dm0644 tests/pre-m1.fstab "$HYDAELYN_EXTRA_TREE/etc/fstab"
 build_fixture "$smoke"
 rm "$HYDAELYN_EXTRA_TREE/etc/fstab"
 cc -Wall -Werror -O2 tests/mount-probe.c -o "$HYDAELYN_EXTRA_TREE/usr/libexec/mount-probe"
+if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
+    patch -o "$HYDAELYN_EXTRA_TREE/etc/fstab" mkosi.extra/etc/fstab < docs/plans/m2-var.patch
+fi
 build_fixture "$candidate"
 mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"
 printf '#!/usr/bin/bash\nexit 1\n' > "$HYDAELYN_EXTRA_TREE/usr/libexec/hydaelyn-boot-health"
@@ -150,6 +153,7 @@ if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
         directory=$fixtures/$component
         mv "$HYDAELYN_OUTPUT_DIR/$candidate/$component" "$directory"
         fsck.erofs "$directory/${component}_$candidate.raw"
+        if [[ $component == k3s ]]; then tests/k3s-bundle "$directory/k3s_$candidate.raw"; fi
         (cd "$directory" && sha256sum -b -- *.raw) > "$directory/SHA256SUMS"
         scripts/sign "$signer" "$directory/SHA256SUMS" "$directory/SHA256SUMS.gpg"
     done

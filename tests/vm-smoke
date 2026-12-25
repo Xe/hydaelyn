@@ -325,6 +325,44 @@ ssh_node 1 "$rotated" 'echo persists | run0 --pipe --no-ask-password tee /var/li
 kubectl() {
     ssh_node 1 "$rotated" run0 --pipe --no-ask-password env KUBECONFIG=/var/lib/rancher/k3s/k3s.yaml k3s kubectl "$@"
 }
+check_runtime() {
+    mkdir -p "$mount_evidence"
+    ssh_node 1 "$rotated" "run0 --pipe --no-ask-password bash -es -- $1" \
+        < tests/k3s-check > "$mount_evidence/$1-server.log"
+    ssh_node 2 "$admin" "run0 --pipe --no-ask-password bash -es -- $1" \
+        < tests/k3s-check > "$mount_evidence/$1-agent.log"
+    kubectl get nodes -o wide
+}
+storage_pod() {
+    kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: m2
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 32Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: m2
+spec:
+  containers:
+  - name: test
+    image: docker.io/library/busybox:1.37
+    command: [sleep, '3600']
+    volumeMounts:
+    - {name: data, mountPath: /data}
+  volumes:
+  - name: data
+    persistentVolumeClaim: {claimName: m2}
+YAML
+    kubectl wait --for=condition=Ready pod/m2 --timeout=240s
+}
 cluster_ready() {
     for attempt in {1..65}; do
         if ssh_node 1 "$rotated" 'systemctl is-active --quiet hydaelyn-k3s.service' 2>/dev/null &&
@@ -393,11 +431,20 @@ spec:
     image: docker.io/library/busybox:1.37
     command: [sleep, '600']
 YAML
-    kubectl wait --for=condition=Ready pod/hydaelyn-net-server pod/hydaelyn-net-client --timeout=240s
-    target=$(kubectl get pod hydaelyn-net-server -o 'jsonpath={.status.podIP}')
-    [[ $(kubectl exec hydaelyn-net-client -- wget -T 10 -qO- "http://$target:8080/") == hydaelyn ]]
-    kubectl -n kube-system rollout status deployment/coredns --timeout=180s
-    kubectl exec hydaelyn-net-client -- nslookup kubernetes.default.svc.cluster.local
+    check_network() {
+        kubectl wait --for=condition=Ready pod/hydaelyn-net-server pod/hydaelyn-net-client --timeout=240s
+        target=$(kubectl get pod hydaelyn-net-server -o 'jsonpath={.status.podIP}')
+        [[ $(kubectl exec hydaelyn-net-client -- wget -T 10 -qO- "http://$target:8080/") == hydaelyn ]]
+        kubectl -n kube-system rollout status deployment/coredns --timeout=180s
+        kubectl exec hydaelyn-net-client -- nslookup kubernetes.default.svc.cluster.local
+    }
+    check_network
+    storage_pod
+    kubectl exec m2 -- touch /data/persisted
+    ssh_node 1 "$rotated" 'run0 --pipe --no-ask-password systemctl restart hydaelyn-k3s.service'
+    ssh_node 2 "$admin" 'run0 --pipe --no-ask-password systemctl restart hydaelyn-k3s.service'
+    cluster_ready
+    check_runtime initial
 fi
 if "$check_rollback" || "$check_k3s"; then
     origin=$work/www/base
@@ -440,6 +487,11 @@ if "$check_rollback" || "$check_k3s"; then
         reboot_node 2 "$admin"
         [[ $(guest_version 2 "$admin") == "$candidate" ]]
         cluster_ready
+        kubectl delete pod m2 --timeout=120s
+        storage_pod
+        kubectl exec m2 -- test -f /data/persisted
+        check_network
+        check_runtime candidate
         mount_check candidate-k3s "$rotated"
         ssh_node 1 "$rotated" "systemctl is-active tailscaled && tailscale version"
     fi

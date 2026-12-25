@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+fsck.erofs --extract="$root" "$1" >/dev/null
+bundle=$root/usr/lib/k3s/$(<extensions/k3s/version)
+# Rebase only the paths used by the service preflight.
+sed "s|/usr/|$root/usr/|g" "$root/usr/libexec/hydaelyn-k3s" > "$root/check"
+verify() { bash "$root/check" --verify; }
+verify
+IPTABLES_MODE=legacy "$bundle/bin/aux/iptables" --version | grep -F legacy
+jail=(chroot "$root")
+if (( EUID != 0 )); then jail=(unshare -Ur "${jail[@]}"); fi
+"${jail[@]}" /usr/bin/k3s kubectl version --client
+for role in server agent; do
+    "${jail[@]}" /usr/bin/k3s "$role" --help >/dev/null
+done
+test ! -e "$root/var/lib/rancher/k3s/data"
+cache=$root/var/lib/rancher/k3s/data/342d21a06834327c49d125902586b5c58038e4decca01ba829aa819ce4d1b586
+mkdir -p "$cache"
+cp -al "$bundle/bin" "$cache/"
+mv "$bundle" "$root/missing"
+if verify || "${jail[@]}" /usr/bin/k3s kubectl version --client; then
+    echo 'Missing bundle accepted' >&2
+    exit 1
+fi
+mv "$root/missing" "$bundle"
+ln -sfn k3s "$bundle/bin/bridge"
+if verify; then echo 'Modified CNI link accepted' >&2; exit 1; fi
+ln -sfn cni "$bundle/bin/bridge"
+verify
+printf x >> "$bundle/bin/runc"
+if verify; then echo 'Modified runc accepted' >&2; exit 1; fi
