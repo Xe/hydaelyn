@@ -10,6 +10,13 @@ You can install each extension separately.
 
 Build both images with `scripts/build-gvx VERSION` and `scripts/build-gvisor VERSION`.
 Use the same Hydaelyn version for both commands. The gVisor build needs `zstd`.
+
+The gvx build uses Go 1.27.5 to compile `rungvx` with `GOAMD64=v1` for older VMs.
+Go needs network access to fetch any missing tools and modules.
+When you update `extensions/gvx/version`, put the new module checksum in `extensions/gvx/module.sum`.
+Use the `Sum` field from `go mod download -json z.gfire.dev/gvx@VERSION`.
+The build checks the module checksum and CPU target before it creates the image.
+
 A full [release](../build-and-release.md) includes both signed channels and the base image with the runtime installer.
 
 Deploy the new base image. Add `gvx` and `gvisor` to the existing
