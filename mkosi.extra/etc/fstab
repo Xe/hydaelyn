@@ -1,1 +1,5 @@
 LABEL=hydaelyn-state /var ext4 defaults,x-systemd.wants=hydaelyn-grow-state.service,x-systemd.growfs 0 2
+tmpfs /tmp tmpfs mode=1777,strictatime,nosuid,nodev,noexec,size=50%,nr_inodes=1m,x-systemd.graceful-option=usrquota 0 0
+tmpfs /dev/shm tmpfs nosuid,nodev,noexec 0 0
+/var/tmp /var/tmp none bind,nosuid,nodev,noexec 0 0
+/var/home /var/home none bind,nosuid,nodev,noexec 0 0
