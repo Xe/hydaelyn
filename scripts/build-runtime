@@ -14,30 +14,27 @@ trap 'rm -rf "$work"' EXIT
 tree=$work/tree
 mkdir "$tree"
 cp -a "extensions/$component/usr" "$tree/"
-case $component in
-    gvx)
-        package=rungvx-$upstream-linux-amd64
-        file=$package.tar.gz
-        url=https://github.com/gfire-sigs/gvx/releases/download/$upstream/$file
-        source=${GVX_ARCHIVE:-}
-        ;;
-    gvisor)
-        file=gvisor.tar.zstd
-        url=https://storage.googleapis.com/gvisor/releases/release/$upstream/x86_64/$file
-        source=${GVISOR_ARCHIVE:-}
-        ;;
-esac
-if [[ -n $source ]]; then
-    cp "$source" "$work/$file"
-else
-    curl -fsSL --retry 3 "$url" -o "$work/$file"
-fi
-(cd "$work" && sha256sum --check --strict "$OLDPWD/extensions/$component/SHA256SUMS")
 if [[ $component == gvx ]]; then
-    tar -xzf "$work/$file" -C "$work" "$package/rungvx" "$package/LICENSE" "$package/THIRD_PARTY_LICENSES.txt"
-    install -Dm755 "$work/$package/rungvx" "$tree/usr/bin/rungvx"
-    install -Dm644 -t "$tree/usr/share/licenses/gvx" "$work/$package/"{LICENSE,THIRD_PARTY_LICENSES.txt}
+    (
+        export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOBIN="$tree/usr/bin"
+        export GOTOOLCHAIN=go1.27.5
+        go install -trimpath -ldflags="-s -w" "z.gfire.dev/gvx/cmd/rungvx@$upstream"
+        metadata=$(go version -m "$GOBIN/rungvx")
+        grep -Fx $'\tmod\tz.gfire.dev/gvx\t'"$upstream"$'\t'"$(<extensions/gvx/module.sum)" <<< "$metadata"
+        grep -Fx $'\tbuild\tGOAMD64=v1' <<< "$metadata"
+        module="$(go env GOMODCACHE)/z.gfire.dev/gvx@$upstream"
+        install -Dm644 -t "$tree/usr/share/licenses/gvx" \
+            "$module/LICENSE" "$module/pkg/rungvx/licenses/THIRD_PARTY_LICENSES.txt"
+    )
 else
+    file=gvisor.tar.zstd
+    url=https://storage.googleapis.com/gvisor/releases/release/$upstream/x86_64/$file
+    if [[ -n ${GVISOR_ARCHIVE:-} ]]; then
+        cp "$GVISOR_ARCHIVE" "$work/$file"
+    else
+        curl -fsSL --retry 3 "$url" -o "$work/$file"
+    fi
+    (cd "$work" && sha256sum --check --strict "$OLDPWD/extensions/gvisor/SHA256SUMS")
     mkdir -p "$tree/usr/bin"
     tar --zstd -xf "$work/$file" -C "$tree/usr/bin" runsc containerd-shim-runsc-v1 gvisor-bin
 fi
