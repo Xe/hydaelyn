@@ -10,10 +10,11 @@ Require zero SUID files in the base image, initramfs and system extensions.
 ## Build policy
 
 Remove chage, chfn, chsh, gpasswd, ksu, newgrp, passwd, pkexec, su,
-unix_chkpwd, dbus-daemon-launch-helper and ssh-keysign with mkosi.
+dbus-daemon-launch-helper and ssh-keysign with mkosi.
 Keep the packages, runuser and the sudo wrapper. This removes local
 password management and SSH host-based client authentication. Keep
 dbus-broker as the system bus provider.
+Keep unix_chkpwd at mode 0755 for PAM account expiry checks by sshd.
 
 Strip only the SUID bit from mount and umount before dracut copies them.
 Unpack the generated initramfs and check it independently. Check the

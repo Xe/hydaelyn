@@ -7,7 +7,7 @@ if [[ -n $violations ]]; then
     printf 'Unexpected SUID files:\n%s\n' "$violations" >&2
     exit 1
 fi
-for path in usr/bin/{chage,chfn,chsh,gpasswd,ksu,newgrp,passwd,pkexec,su,unix_chkpwd} \
+for path in usr/bin/{chage,chfn,chsh,gpasswd,ksu,newgrp,passwd,pkexec,su} \
             usr/lib/{dbus-daemon-launch-helper,ssh/ssh-keysign}; do
     if [[ -e ${root%/}/$path || -L ${root%/}/$path ]]; then
         echo "Forbidden executable /$path" >&2

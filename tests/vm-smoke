@@ -143,6 +143,7 @@ wait_for_ssh() {
         if ssh_node "$index" "$key" true 2>/dev/null; then return 0; fi
         sleep 3
     done
+    if ssh_node "$index" "$key" true; then return 0; fi
     echo "VM $index did not accept SSH." >&2
     return 1
 }
@@ -209,6 +210,7 @@ mount_evidence=$PWD/mkosi.work/mounts-$2
 check_privileges() {
     local index=$1 key=$2
     ssh_node "$index" "$key" 'run0 --pipe --no-ask-password bash -s -- / /usr /etc' < scripts/check-zero-suid
+    [[ $(ssh_node "$index" "$key" 'stat -c %a /usr/bin/unix_chkpwd') == 755 ]]
     [[ $(ssh_node "$index" "$key" 'setpriv --no-new-privs run0 --pipe --no-ask-password id -u') == 0 ]]
     ssh_node "$index" "$key" 'systemctl is-active dbus-broker.service &&
         busctl --system call org.freedesktop.hostname1 /org/freedesktop/hostname1 org.freedesktop.DBus.Peer Ping'

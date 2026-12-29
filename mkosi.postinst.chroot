@@ -23,6 +23,8 @@ trap 'rm -rf "$initrd_hostname" "$initrd_tree"' EXIT
 printf 'hydaelyn\n' > "$initrd_hostname"
 chmod 0644 "$initrd_hostname"
 # Dracut copies these modes before mkosi removes files and finalizes the OS.
+# PAM uses this helper for account expiry even with public-key SSH.
+chmod 0755 /usr/bin/unix_chkpwd
 chmod u-s /usr/bin/mount /usr/bin/umount
 dracut --force --no-hostonly --no-hostonly-cmdline --compress 'zstd -T2' \
     --add 'systemd systemd-veritysetup' \
