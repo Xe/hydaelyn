@@ -3,3 +3,7 @@ set -euo pipefail
 
 # mkosi bind-mounts the build resolver into network-enabled chroot scripts.
 ln -sfn ../run/systemd/resolve/stub-resolv.conf "$BUILDROOT/etc/resolv.conf"
+
+bash "$SRCDIR/check-zero-suid" "$BUILDROOT"
+find "$BUILDROOT" -xdev -type f -perm -2000 -printf 'SGID %m %u:%g %p\n'
+getcap -r "$BUILDROOT"

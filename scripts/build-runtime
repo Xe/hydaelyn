@@ -41,4 +41,5 @@ fi
 dest="${HYDAELYN_OUTPUT_DIR:-dist}/$version/$component"
 mkdir -p "$dest"
 timestamp=$(date -u --date="${version:1:4}-${version:6:2}-${version:9:2}" +%s)
+scripts/check-zero-suid "$tree"
 mkfs.erofs -d0 -zzstd --workers=2 -T "$timestamp" --all-root "$dest/${component}_$version.raw" "$tree"

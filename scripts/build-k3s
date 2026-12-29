@@ -68,4 +68,5 @@ mkdir -p "$dest"
 tree=$(mktemp -d "$work/tree.XXXXXXXX")
 mv "$work/usr" "$tree/"
 timestamp=$(date -u --date="${version:1:4}-${version:6:2}-${version:9:2}" +%s)
+scripts/check-zero-suid "$tree"
 mkfs.erofs -d0 -zzstd --workers=2 -T "$timestamp" --all-root "$dest/k3s_$version.raw" "$tree"

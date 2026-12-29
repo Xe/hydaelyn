@@ -33,7 +33,7 @@ tree=$(mktemp -d)
 trap 'rm -rf "$tree" "$output"' EXIT
 # Keep mkosi's workspace and release files outside the Cargo source mount.
 mkdir "$tree/source"
-cp -a Cargo.toml Cargo.lock crates "$tree/source/"
+cp -a Cargo.toml Cargo.lock crates scripts/check-zero-suid "$tree/source/"
 if [[ -n ${HYDAELYN_EXTRA_TREE:-} ]]; then
     install -d "$tree/root"
     cp -a "$HYDAELYN_EXTRA_TREE/." "$tree/root/"
