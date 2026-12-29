@@ -143,6 +143,7 @@ wait_for_ssh() {
         if ssh_node "$index" "$key" true 2>/dev/null; then return 0; fi
         sleep 3
     done
+    if ssh_node "$index" "$key" true; then return 0; fi
     echo "VM $index did not accept SSH." >&2
     return 1
 }
@@ -206,6 +207,14 @@ if "$check_enrollment"; then
     unset 'pids[2]'
 fi
 mount_evidence=$PWD/mkosi.work/mounts-$2
+check_privileges() {
+    local index=$1 key=$2
+    ssh_node "$index" "$key" 'run0 --pipe --no-ask-password bash -s -- / /usr /etc' < scripts/check-zero-suid
+    [[ $(ssh_node "$index" "$key" 'stat -c %a /usr/bin/unix_chkpwd') == 755 ]]
+    [[ $(ssh_node "$index" "$key" 'setpriv --no-new-privs run0 --pipe --no-ask-password id -u') == 0 ]]
+    ssh_node "$index" "$key" 'systemctl is-active dbus-broker.service &&
+        busctl --system call org.freedesktop.hostname1 /org/freedesktop/hostname1 org.freedesktop.DBus.Peer Ping'
+}
 mount_check() {
     local stage=$1 key=$2
     mkdir -p "$mount_evidence"
@@ -217,6 +226,7 @@ mount_check() {
 boot 1
 wait_for_ssh 1 "$admin"
 check_seed_enrollment 1 "$admin"
+check_privileges 1 "$admin"
 if "$check_rollback"; then
     sha256sum "$common/boot.qcow2"
     mount_check baseline "$admin"
@@ -482,10 +492,12 @@ if "$check_rollback" || "$check_k3s"; then
     [[ $(guest_version 1 "$rotated") == "$version" ]]
     reboot_node 1 "$rotated"
     [[ $(guest_version 1 "$rotated") == "$candidate" ]]
+    check_privileges 1 "$rotated"
     if "$check_k3s"; then
         ssh_node 2 "$admin" "$update"
         reboot_node 2 "$admin"
         [[ $(guest_version 2 "$admin") == "$candidate" ]]
+        check_privileges 2 "$admin"
         cluster_ready
         kubectl delete pod m2 --timeout=120s
         storage_pod
@@ -500,6 +512,7 @@ if "$check_rollback" || "$check_k3s"; then
         for pass in 1 2; do
             reboot_node 1 "$rotated"
             [[ $(guest_version 1 "$rotated") == "$candidate" ]]
+            check_privileges 1 "$rotated"
             mount_check "candidate-$pass" "$rotated"
             cmp "$mount_evidence/candidate-first.flags" "$mount_evidence/candidate-$pass.flags"
         done
