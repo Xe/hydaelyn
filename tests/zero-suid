@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+tree=$work/tree
+mkdir -p "$tree/usr/bin"
+reject() {
+    if scripts/check-zero-suid "$1" > "$work/log" 2>&1; then
+        echo "Unexpectedly accepted $1" >&2
+        exit 1
+    fi
+    grep -Fq "$2" "$work/log"
+}
+reject "$tree/missing" missing
+touch "$tree/usr/bin/probe"
+chmod 2755 "$tree/usr/bin/probe"
+scripts/check-zero-suid "$tree"
+[[ $(stat -c %a "$tree/usr/bin/probe") == 2755 ]]
+chmod 4755 "$tree/usr/bin/probe"
+reject "$tree" "4755 $(id -un):"
+if (( EUID == 0 )); then
+    chown nobody "$tree/usr/bin/probe"
+    chmod 4755 "$tree/usr/bin/probe"
+    reject "$tree" '4755 nobody:'
+fi
+chmod 0755 "$tree/usr/bin/probe"
+mv "$tree/usr/bin/"{probe,su}
+reject "$tree" /usr/bin/su
+unlink "$tree/usr/bin/su"
+ln -s missing "$tree/usr/bin/passwd"
+reject "$tree" /usr/bin/passwd
+
+# Verify the finalization hook rejects SUID files even outside /usr.
+unlink "$tree/usr/bin/passwd"
+mkdir -p "$tree/etc" "$work/source"
+cp scripts/check-zero-suid "$work/source/"
+export BUILDROOT=$tree SRCDIR=$work/source
+bash mkosi.finalize
+touch "$tree/etc/probe"
+chmod 4755 "$tree/etc/probe"
+if bash mkosi.finalize > "$work/log" 2>&1; then exit 1; fi
+grep -Fq "$tree/etc/probe" "$work/log"
