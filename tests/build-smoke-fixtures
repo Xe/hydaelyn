@@ -124,13 +124,13 @@ build_fixture() {
         sleep "$((attempt * 10))"
     done
 }
-# Preserve the pre-M1 mount layout on the upgrade source only.
-install -Dm0644 tests/pre-m1.fstab "$HYDAELYN_EXTRA_TREE/etc/fstab"
+# Preserve the M1 mount layout on the upgrade source only.
+install -Dm0644 tests/m1.fstab "$HYDAELYN_EXTRA_TREE/etc/fstab"
 build_fixture "$smoke"
 rm "$HYDAELYN_EXTRA_TREE/etc/fstab"
 cc -Wall -Werror -O2 tests/mount-probe.c -o "$HYDAELYN_EXTRA_TREE/usr/libexec/mount-probe"
 if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
-    patch -o "$HYDAELYN_EXTRA_TREE/etc/fstab" mkosi.extra/etc/fstab < docs/plans/m2-var.patch
+    patch -F0 -o "$HYDAELYN_EXTRA_TREE/etc/fstab" mkosi.extra/etc/fstab < docs/plans/m2-var.patch
 fi
 build_fixture "$candidate"
 mkdir -p "$HYDAELYN_EXTRA_TREE/usr/libexec"

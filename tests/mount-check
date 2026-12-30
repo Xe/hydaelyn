@@ -1,12 +1,17 @@
 #!/usr/bin/bash
 set -euo pipefail
 export LC_ALL=C
-protected() {
+check_mount() {
     local opts flag
     opts=$(findmnt -no OPTIONS -T "$1") || return 1
-    for flag in rw noexec nosuid nodev; do
+    for flag in rw nosuid nodev; do
         [[ ,$opts, == *,$flag,* ]] || return 1
     done
+    case $2 in
+        allow) [[ ,$opts, != *,noexec,* ]] ;;
+        blocked) [[ ,$opts, == *,noexec,* ]] ;;
+        *) return 1 ;;
+    esac
 }
 
 findmnt -R -o TARGET,SOURCE,FSTYPE,OPTIONS /
@@ -36,7 +41,12 @@ for maps in /proc/[0-9]*/maps; do
         echo "$matches"
     fi
 done
-[[ $1 == candidate ]] || exit 0
+if [[ $1 != candidate ]]; then
+    for path in /tmp /var/tmp /dev/shm /var/home/fleet-admin; do
+        check_mount "$path" blocked
+    done
+    exit 0
+fi
 [[ -z $(systemctl --failed --no-legend --no-pager) ]]
 getent ahostsv4 archive.archlinux.org
 journalctl -b -1 -n 1 --no-pager -o cat | grep -q .
@@ -44,26 +54,38 @@ for path in /tmp /var/tmp /dev/shm; do
     [[ $(stat -c %a "$path") == 1777 ]]
 done
 for path in /tmp /var/tmp /dev/shm /var/home/fleet-admin; do
-    protected "$path" || { echo "Missing required mount flags on $path" >&2; exit 1; }
-    runuser -u fleet-admin -- bash -es -- "$path" <<'USER'
+    case $path in
+        /tmp|/var/home/fleet-admin) policy=allow ;;
+        *) policy=blocked ;;
+    esac
+    check_mount "$path" "$policy" || { echo "Unexpected mount flags on $path" >&2; exit 1; }
+    runuser -u fleet-admin -- bash -es -- "$path" "$policy" <<'USER'
 set -eu
 dir=$(mktemp -d "$1/m1.XXXXXXXX")
 trap 'rm -rf "$dir"' EXIT
 probe=/usr/libexec/mount-probe
 "$probe" allow /usr/bin/true
-cp /usr/bin/false "$dir/file"
+if [[ $2 == allow ]]; then
+    cp /usr/bin/true "$dir/file"
+else
+    cp /usr/bin/false "$dir/file"
+fi
 chmod 0755 "$dir/file"
 mv "$dir/file" "$dir/elf"
-"$probe" blocked "$dir/elf"
+"$probe" "$2" "$dir/elf"
 rm "$dir/elf"
 echo 'exit 0' > "$dir/script"
 bash "$dir/script"
 USER
 done
-export -f protected
+export -f check_mount
 unshare -m --propagation private bash -ec '
-    mount -o remount,bind,exec /tmp
-    findmnt -no OPTIONS -M /tmp
-    if protected /tmp; then exit 1; fi
+    mount -o remount,bind,exec,nosuid,nodev /var/tmp
+    check_mount /var/tmp allow
+    if check_mount /var/tmp blocked; then exit 1; fi
+    mount -o remount,bind,noexec,nosuid,nodev /tmp
+    check_mount /tmp blocked
+    if check_mount /tmp allow; then exit 1; fi
 '
-protected /tmp
+check_mount /var/tmp blocked
+check_mount /tmp allow
