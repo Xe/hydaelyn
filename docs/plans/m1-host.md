@@ -1,5 +1,7 @@
 # M1 host mount hardening
 
+See [executable temporary and home directories](executable-mounts.md) for the
+current policy. The original M1 results below predate this change.
 Xe/hydaelyn owns this work.
 
 ## Establish a baseline
@@ -37,7 +39,7 @@ success from /usr. Check create, rename and delete. Show that a shell can
 still read a script. In a private mount namespace, remove one restriction
 and require the checker to fail.
 
-Upgrade a genuine pre-change image. Reboot twice. Compare mount tables
+Upgrade a pre-change image. Reboot twice. Compare mount tables
 and check login, DNS, persistent journals and extension activation. Stop
 on unexplained denials or unexpected execution. Record revisions, build
 inputs, image digests, commands, results and recovery evidence in the PR.
@@ -75,7 +77,7 @@ overrides from recovery media if necessary. Preserve fleet credentials
 and workload state. Reboot and compare effective flags with the baseline.
 Fix the affected service dependency before retrying.
 
-## Local evidence
+## Historical M1 evidence
 
 The disposable smoke images used Arch snapshot 2026/12/16 on x86-64.
 The baseline used the unchanged revision above. The candidate added the
@@ -91,8 +93,8 @@ The unprivileged probes passed on the first upgraded boot and two reboots.
 The previous boot entry restored all seven original mount flag sets.
 There were no persistent overrides to restore in this fixture.
 
-To repeat the mount checks with disposable credentials, run these commands
-in the builder. The fixture uses the original fstab for the first image.
+To test the current mount policy with disposable credentials, run these commands
+in the builder. The fixture uses the hardened M1 fstab for the first image.
 Keep a separate pre-change build for full release qualification.
 
 ```sh
