@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hydaelyn Fleet"
+  short_description: "Create and check Hydaelyn fleet policies"
+  default_prompt: "Use $hydaelyn-fleet to create a local Hydaelyn fleet policy."
