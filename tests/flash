@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+truncate -s 16M "$work/base"
+printf 'label: gpt\nsize=1M\nsize=1M\nsize=1M\nsize=1M\nsize=1M\nsize=8M,name=hydaelyn-state\n' | sfdisk -q "$work/base"
+qemu-img convert -f raw -O qcow2 "$work/base" "$work/base.qcow2"
+mkfs.vfat -n HYDAELYN -C "$work/enroll.img" 32768
+for file in SHA256SUMS SHA256SUMS.gpg fleet_test.raw; do
+    mcopy -i "$work/enroll.img" "$work/base.qcow2" "::$file"
+done
+mv "$work/base.qcow2" "$work/legacy.qcow2"
+truncate -s 0 "$work/base"
+truncate -s 64M "$work/base"
+basic=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+sfdisk -q "$work/base" <<EOF
+label: gpt
+size=1M
+size=1M
+size=1M
+size=1M
+size=1M
+size=32M,type=$basic,name=hydaelyn-enrollment
+size=16M,type=$basic,name=hydaelyn-cidata
+size=8M,name=hydaelyn-state
+EOF
+qemu-img convert -f raw -O qcow2 "$work/base" "$work/base.qcow2"
+python3 - "$work" <<'PY'
+import argparse
+import runpy
+import sys
+from pathlib import Path
+
+flash = runpy.run_path("scripts/flash")
+work = Path(sys.argv[1])
+for invalid in ("", "-node", "node.", "a..b", "x" * 64, "node\nfoo", "a" * 63 + ".b"):
+    try:
+        flash["parse_hostname"](invalid)
+    except argparse.ArgumentTypeError:
+        continue
+    raise AssertionError(invalid)
+name = flash["parse_hostname"]("lattepanda-01.lab")
+raw = work / "stage.raw"
+card = work / "card"
+enrollment = work / "enroll.img"
+size = (work / "base").stat().st_size
+image = work / "base.qcow2"
+prepare = flash["prepare"]
+output = flash["output"]
+offsets = flash["reserved_offsets"](work / "base")
+fleet = offsets["hydaelyn-enrollment"]
+seed = offsets["hydaelyn-cidata"]
+for hostname, capacity in ((None, size), (name, size * 2)):
+    prepare(image, enrollment, raw, capacity, hostname)
+    with card.open("w+b") as target:
+        target.truncate(capacity)
+        flash["write_disk"](raw, target)
+        target.seek(fleet)
+        assert target.read(32 * 1024**2) == enrollment.read_bytes()
+        if hostname is None:
+            assert target.read(16 * 1024**2) == bytes(16 * 1024**2)
+    # Compare everything outside the reserved partitions, including both GPTs.
+    with card.open("rb") as target, (work / "base").open("rb") as source:
+        assert target.read(fleet) == source.read(fleet)
+        end = seed + 16 * 1024**2
+        target.seek(end)
+        source.seek(end)
+        assert target.read(size - end) == source.read()
+assert output("blkid", "-p", "-O", str(seed), "-s", "LABEL", "-o", "value", card) == "CIDATA"
+assert output("mtype", "-i", f"{card}@@{seed}", "::/user-data") == f'version: 1\nhostname: "{name}"'
+
+
+def reject(image, capacity, message):
+    try:
+        prepare(image, enrollment, raw, capacity)
+    except ValueError as error:
+        assert message in str(error), error
+    else:
+        raise AssertionError(message)
+
+
+reject(work / "legacy.qcow2", size, "newer installation image")
+reject(image, size - 512, "smaller")
+with card.open("r+b") as target:
+    target.truncate(size)
+output("qemu-img", "convert", "-f", "raw", "-O", "qcow2", card, image)
+reject(image, size, "empty")
+output("sfdisk", "--part-label", work / "base", "7", "incorrect")
+output("qemu-img", "convert", "-f", "raw", "-O", "qcow2", work / "base", image)
+reject(image, size, "Invalid reserved partition")
+PY
+if scripts/flash "$work/base.qcow2" "$work/enroll.img" "$work/card" 2>/dev/null; then
+    exit 1
+fi

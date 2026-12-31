@@ -5,6 +5,7 @@ tests/zero-suid
 tests/sudo-wrapper
 tests/yeet
 tests/fleet-runtimes
+tests/flash
 
 while IFS= read -r script; do
     bash -n "$script"
