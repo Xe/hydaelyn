@@ -1,3 +1,9 @@
+---
+title: "Restore execution in /tmp and /var/home"
+navbar: Executable mounts
+description: Review the plan to allow programs to run in /tmp and /var/home.
+---
+
 # Restore execution in /tmp and /var/home
 
 Development tools and installers run temporary binaries. Runtime caches

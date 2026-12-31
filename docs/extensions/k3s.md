@@ -1,3 +1,9 @@
+---
+title: "K3s"
+navbar: K3s
+description: Configure and update a K3s server or agent.
+---
+
 # K3s
 
 Use one role configuration extension per node. Run

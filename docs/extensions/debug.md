@@ -1,3 +1,9 @@
+---
+title: "Debug tools"
+navbar: Debug tools
+description: Check connectivity, routes, DNS, and sockets.
+---
+
 # Debug tools
 
 The optional `debug` system extension supplies `mtr` for per-hop latency and packet loss, plus the BusyBox versions of `ping`, `traceroute`, `nslookup`, and `netstat`.

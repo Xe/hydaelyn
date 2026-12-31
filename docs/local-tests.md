@@ -1,3 +1,9 @@
+---
+title: "Local tests"
+navbar: Local tests
+description: Run host checks and VM smoke tests.
+---
+
 # Local tests
 
 Run `tests/host` for checks that do not start a VM.

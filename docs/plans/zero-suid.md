@@ -1,3 +1,9 @@
+---
+title: "Remove SUID from Hydaelyn"
+navbar: Remove SUID
+description: Review the plan to remove SUID programs from Hydaelyn.
+---
+
 # Remove SUID from Hydaelyn
 
 ## Baseline and goal

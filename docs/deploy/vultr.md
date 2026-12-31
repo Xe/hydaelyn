@@ -1,3 +1,9 @@
+---
+title: "Boot Hydaelyn on Vultr"
+navbar: Vultr
+description: Import a UEFI snapshot and start a Cloud Compute instance.
+---
+
 # Boot Hydaelyn on Vultr
 
 Import a raw Hydaelyn disk as a UEFI snapshot. Start a Cloud Compute instance

@@ -1,3 +1,9 @@
+---
+title: "Build and release"
+navbar: Build and release
+description: Build a disk image with mkosi and publish signed updates.
+---
+
 # Build and release
 
 Install mkosi 26, pacman, the Arch keyring, erofs-utils with zstd, systemd-repart

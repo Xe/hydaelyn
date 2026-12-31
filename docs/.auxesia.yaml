@@ -1,0 +1,11 @@
+title: Hydaelyn
+subtitle: Immutable Arch Linux for x86-64 UEFI VMs
+publicOrigin: https://docs.hydaelyn.xeiaso.net
+description: Build, deploy, and update Hydaelyn virtual machines.
+footer: From [Within](https://within.website) | [GitHub](https://github.com/Xe/hydaelyn)
+product:
+  name: Hydaelyn
+  resources:
+    - kind: repository
+      name: Hydaelyn on GitHub
+      url: https://github.com/Xe/hydaelyn

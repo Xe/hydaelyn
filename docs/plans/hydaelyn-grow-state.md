@@ -1,3 +1,9 @@
+---
+title: "Replace growpart with a Rust state-partition resizer"
+navbar: State partition
+description: Review the plan to resize the state partition with Rust and util-linux.
+---
+
 # Replace growpart with a Rust state-partition resizer
 
 The Rust binary uses the disk tools that Hydaelyn includes in `util-linux`.

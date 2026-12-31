@@ -1,3 +1,9 @@
+---
+title: "Build a Hydaelyn fleet image with Yeet"
+navbar: Publish fleet policy
+description: Build and publish a signed fleet image with Yeet.
+---
+
 # Build a Hydaelyn fleet image with Yeet
 
 A fleet image is a configuration extension that supplies user accounts and SSH public keys. Yeet runs Hydaelyn's fleet builder and checks its output. The builder produces a zstd EROFS image, a signed sysupdate manifest, and a FAT enrollment disk. [Yeet API](https://tangled.org/techaro.lol/yeet/blob/main/doc/api.md)

@@ -1,3 +1,9 @@
+---
+title: "Enroll a VM"
+navbar: Enrollment
+description: Enroll a VM with instance metadata or a local enrollment disk.
+---
+
 # Enroll a VM
 
 Create a fleet input file with one record for each user.

@@ -1,3 +1,9 @@
+---
+title: "Hydaelyn base system"
+navbar: Base system
+description: Review the design for the first Hydaelyn release.
+---
+
 # Hydaelyn base system
 
 ## First release

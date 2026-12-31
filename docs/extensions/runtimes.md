@@ -1,3 +1,9 @@
+---
+title: "gvx and gVisor"
+navbar: gvx and gVisor
+description: Install container runtimes and add a gVisor RuntimeClass to K3s.
+---
+
 # gvx and gVisor
 
 The [gvx](https://gvx.gfire.dev/getting-started) extension installs `/usr/bin/rungvx`.

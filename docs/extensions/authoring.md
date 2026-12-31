@@ -1,3 +1,9 @@
+---
+title: "Build and distribute custom extensions"
+navbar: Custom extensions
+description: Build, sign, and publish system and configuration extensions.
+---
+
 # Build and distribute custom extensions
 
 A system extension (sysext) adds programs and libraries under `/usr`. A configuration extension (confext) adds configuration under `/etc`. Each example below has its own signed update channel. You can install either extension independently.
@@ -145,7 +151,7 @@ https://updates.example.org/stable/site-tools/SHA256SUMS.gpg
 https://updates.example.org/stable/site-tools/SHA256SUMS
 ```
 
-Use your generated version in the filename. Upload the image first, then the signature, then the manifest. Keep versioned images immutable. Configure the server to revalidate the manifest and signature on each request. For automated releases, add your component to the build workflow and the component list in [scripts/publish](../../scripts/publish).
+Use your generated version in the filename. Upload the image first, then the signature, then the manifest. Keep versioned images immutable. Configure the server to revalidate the manifest and signature on each request. For automated releases, add your component to the build workflow and the component list in [scripts/publish](https://github.com/Xe/hydaelyn/blob/main/scripts/publish).
 
 ## Install and check the extensions
 

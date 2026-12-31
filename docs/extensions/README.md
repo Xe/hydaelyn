@@ -1,3 +1,9 @@
+---
+title: "System extensions"
+navbar: Extensions
+description: Choose system extensions and configure fleet policy.
+---
+
 # System extensions
 
 - [Debug tools](debug.md) — check connectivity, DNS, routes, and sockets.

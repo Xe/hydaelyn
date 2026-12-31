@@ -1,3 +1,9 @@
+---
+title: "Stage Yeet updates"
+navbar: Yeet updates
+description: Install bootstrap images and enable automatic component updates.
+---
+
 # Stage Yeet updates
 
 Hydaelyn ships a service and timer for each Yeet component. A successful run

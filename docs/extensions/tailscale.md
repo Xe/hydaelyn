@@ -1,3 +1,9 @@
+---
+title: "Install and update Tailscale"
+navbar: Tailscale
+description: Install Tailscale, join a tailnet, and update the extension.
+---
+
 # Install and update Tailscale
 
 On a Hydaelyn node built with the Tailscale transfer definition, download the

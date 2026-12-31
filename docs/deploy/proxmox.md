@@ -1,3 +1,9 @@
+---
+title: "Create a Proxmox VM for the Xe fleet"
+navbar: Proxmox
+description: Import a QCOW2 disk and configure a NoCloud drive for the Xe fleet.
+---
+
 # Create a Proxmox VM for the Xe fleet
 
 Import a Hydaelyn QCOW2 as the boot disk. Add a NoCloud drive with the Xe fleet

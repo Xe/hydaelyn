@@ -1,3 +1,9 @@
+---
+title: "Handoff: generic Yeet update units for Hydaelyn"
+navbar: Yeet update units
+description: Review the design for reusable Yeet update services and timers.
+---
+
 # Handoff: generic Yeet update units for Hydaelyn
 
 ## Task
@@ -19,7 +25,7 @@ packaging, persistent configuration, and systemd test conventions before editing
 
 The implementation is in [Yeet PR #105](https://github.com/TecharoHQ/yeet/pull/105).
 Commit `a78d7a9` adds the public key to the bootstrap. See the
-[operator guide](sysupdate.md) and [API reference](api.md#sysupdate).
+[operator guide](https://tangled.org/techaro.lol/yeet/blob/main/doc/sysupdate.md) and [API reference](https://tangled.org/techaro.lol/yeet/blob/main/doc/api.md#sysupdate).
 
 For component `ingressd`, trusted provisioning installs:
 

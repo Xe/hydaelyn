@@ -1,3 +1,9 @@
+---
+title: "M1 host mount hardening"
+navbar: Host mounts
+description: Review the proposed mount restrictions and rollout tests.
+---
+
 # M1 host mount hardening
 
 See [executable temporary and home directories](executable-mounts.md) for the

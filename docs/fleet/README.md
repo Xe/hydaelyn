@@ -1,3 +1,9 @@
+---
+title: "Fleet management"
+navbar: Fleet management
+description: Publish fleet policy, enroll nodes, and stage updates.
+---
+
 # Fleet management
 
 - [Publish a fleet policy](publishing.md) — build and sign a fleet image, then publish it for enrolled nodes. The guide includes the one-command Xe fleet publisher.

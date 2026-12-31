@@ -1,3 +1,9 @@
+---
+title: "Update and recover"
+navbar: Updates and recovery
+description: Stage a base OS update or recover from a failed update.
+---
+
 # Update and recover
 
 The system stages a base update each day. To stage an update immediately,

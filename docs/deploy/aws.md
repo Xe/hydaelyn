@@ -1,3 +1,9 @@
+---
+title: "Boot Hydaelyn on AWS"
+navbar: AWS
+description: Import a disk image, register an AMI, and launch an EC2 instance.
+---
+
 # Boot Hydaelyn on AWS
 
 Import the Hydaelyn disk into Amazon EBS. Register a UEFI AMI from the

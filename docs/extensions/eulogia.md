@@ -1,3 +1,9 @@
+---
+title: "Eulogia"
+navbar: Eulogia
+description: Run gvx containers as systemd services with HCL.
+---
+
 # Eulogia
 
 Eulogia runs gvx containers as systemd services on Hydaelyn.
@@ -11,7 +17,7 @@ process, collects logs, and restarts the service on failure.
 
 ## Start a web server on one node
 
-Save this [example](../../crates/eulogia/examples/web.hcl) as `web.hcl`.
+Save this [example](https://github.com/Xe/hydaelyn/blob/main/crates/eulogia/examples/web.hcl) as `web.hcl`.
 The guest writes a greeting to its volume each time it starts.
 
 ```hcl
