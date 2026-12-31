@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Write a Hydaelyn QCOW2 and signed enrollment disk to a Linux block device."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+MIB = 1024 * 1024
+SECTOR = 512
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def check_disk(device):
+    columns = "NAME,TYPE,SIZE,LOG-SEC,RO,MOUNTPOINTS,MODEL"
+    disk, = json.loads(output("lsblk", "-Jbo", columns, device))["blockdevices"]
+    if disk["type"] != "disk" or disk["ro"] or disk["log-sec"] != SECTOR:
+        raise ValueError("Select a writable whole disk with 512-byte logical sectors.")
+    for node in [disk, *disk.get("children", [])]:
+        if any(node["mountpoints"]) or node.get("children"):
+            raise ValueError("Unmount all partitions and stop all users of the disk.")
+    return disk
+
+
+def table(raw):
+    return json.loads(output("sfdisk", "-J", raw))["partitiontable"]
+
+
+def parse_hostname(value):
+    # Match valid_hostname in hydaelyn-provision/src/seed.rs.
+    label = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+    if len(value) > 64 or not all(label.fullmatch(part) for part in value.split(".")):
+        raise argparse.ArgumentTypeError("Invalid Hydaelyn hostname.")
+    return value
+
+
+def reserved_offsets(raw):
+    output("sfdisk", "--verify", raw)
+    layout = table(raw)
+    parts = layout["partitions"]
+    if (layout["label"] != "gpt" or layout["sectorsize"] != SECTOR or len(parts) != 8
+            or parts[-1].get("name") != "hydaelyn-state"):
+        raise ValueError("Expected eight Hydaelyn partitions. Use a newer installation image.")
+    end = layout["firstlba"]
+    for number, part in enumerate(parts, 1):
+        if part["node"] != f"{raw}{number}" or part["start"] < end:
+            raise ValueError("Unexpected partition order.")
+        end = part["start"] + part["size"]
+    if end > layout["lastlba"] + 1:
+        raise ValueError("Partition exceeds disk bounds.")
+
+    offsets = {}
+    with raw.open("rb") as source:
+        for index, name, size in ((5, "hydaelyn-enrollment", 32), (6, "hydaelyn-cidata", 16)):
+            entry = parts[index]
+            if (entry.get("name") != name or sum(p.get("name") == name for p in parts) != 1
+                    or entry["type"].upper() != "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+                    or entry["size"] * SECTOR != size * MIB):
+                raise ValueError(f"Invalid reserved partition for {name}.")
+            offsets[name] = entry["start"] * SECTOR
+            source.seek(offsets[name])
+            if source.read(size * MIB) != bytes(size * MIB):
+                raise ValueError(f"Expected an empty {name} partition.")
+    return offsets
+
+
+def prepare(image, enrollment, raw, capacity, hostname=None):
+    fleet = enrollment.read_bytes() if enrollment.stat().st_size == 32 * MIB else b""
+    if len(fleet) != 32 * MIB or output(
+        "blkid", "-p", "-s", "LABEL", "-o", "value", enrollment
+    ) != "HYDAELYN":
+        raise ValueError("Expected a 32 MiB HYDAELYN enrollment image.")
+    for name in ("SHA256SUMS", "SHA256SUMS.gpg", "fleet_*.raw"):
+        output("mdir", "-i", enrollment, "::/" + name)
+
+    subprocess.run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", image, raw], check=True)
+    if raw.stat().st_size > capacity:
+        raise ValueError("The disk is smaller than the installation image.")
+    offsets = reserved_offsets(raw)
+    with raw.open("r+b") as target:
+        target.seek(offsets["hydaelyn-enrollment"])
+        target.write(fleet)
+        if hostname is not None:
+            seed = raw.with_suffix(".cidata")
+            output("mkfs.vfat", "-n", "CIDATA", "-C", seed, "16384")
+            data = f"version: 1\nhostname: {json.dumps(hostname)}\n"
+            subprocess.run(["mcopy", "-i", seed, "-", "::/user-data"], input=data, text=True, check=True)
+            target.seek(offsets["hydaelyn-cidata"])
+            target.write(seed.read_bytes())
+
+
+def write_disk(raw, target):
+    target.seek(0)
+    with raw.open("rb") as source:
+        shutil.copyfileobj(source, target, 4 * MIB)
+    target.flush()
+    os.fsync(target.fileno())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hostname", type=parse_hostname, help="Set the node hostname via CIDATA.")
+    parser.add_argument("qcow2", type=Path)
+    parser.add_argument("enrollment", type=Path)
+    parser.add_argument("device", type=Path)
+    args = parser.parse_args()
+    device = args.device.resolve(strict=True)
+    if not device.is_block_device():
+        parser.error("Select a whole block device.")
+    disk = check_disk(device)
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = Path(tmp) / "card.raw"
+        prepare(args.qcow2.resolve(), args.enrollment.resolve(), raw, disk["size"], args.hostname)
+        print(f"Erase {device} ({disk['model']}, {disk['size'] / 2**30:.2f} GiB)?")
+        if input("Type the full device path to continue: ") != str(device):
+            parser.error("Cancelled.")
+        if check_disk(device) != disk:
+            parser.error("The device changed.")
+        # Linux rejects exclusive opens of mounted or otherwise claimed disks.
+        with os.fdopen(os.open(device, os.O_RDWR | os.O_EXCL), "r+b") as target:
+            if target.seek(0, os.SEEK_END) != disk["size"]:
+                parser.error("The disk size changed.")
+            print("Writing the card. Wait for the write to finish.")
+            write_disk(raw, target)
+            fcntl.ioctl(target, 0x125f)  # BLKRRPART
+        print("Card ready.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError, EOFError) as error:
+        raise SystemExit(f"Flash failed: {error}")
