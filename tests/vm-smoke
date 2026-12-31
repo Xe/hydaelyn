@@ -108,7 +108,7 @@ boot() {
         invalid)
             provision=("${offline_seed[@]}" -drive "if=virtio,format=raw,readonly=on,file=$common/invalid-seed.img")
             ;;
-        unenrolled) ;;
+        embedded|unenrolled) ;;
     esac
     if [[ $mode == enrolled ]] && "$check_k3s"; then
         memory=2048
@@ -119,7 +119,29 @@ boot() {
     fi
     uuid=$(cat /proc/sys/kernel/random/uuid)
     if [[ ! -f $work/disk.$index ]]; then
-        cp --reflink=auto "$common/boot.qcow2" "$work/disk.$index"
+        if [[ $mode == embedded ]]; then
+            python3 - "$common" "$work" <<'PYTEST'
+import runpy
+import sys
+from pathlib import Path
+
+common, work = map(Path, sys.argv[1:])
+flash = runpy.run_path("scripts/flash")
+raw = work / "embedded.raw"
+flash["prepare"](common / "boot.qcow2", common / "fleet/initial/enroll.img",
+                 raw, 32 * 1024**3, "embedded-01")
+flash["output"]("qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, work / "embedded.qcow2")
+raw.unlink()
+PYTEST
+            mv "$work/embedded.qcow2" "$work/disk.$index"
+            qemu-img resize -f qcow2 "$work/disk.$index" +17G
+        else
+            cp --reflink=auto "$common/boot.qcow2" "$work/disk.$index"
+            # Keep the idle boot at the shipped size. Give workload VMs 16 GiB of state.
+            if [[ $mode != unenrolled ]]; then
+                qemu-img resize -f qcow2 "$work/disk.$index" +15G
+            fi
+        fi
         cp "$firmware/OVMF_VARS${suffix:-}.fd" "$work/vars.$index"
         printf '%s\n' "$uuid" > "$work/uuid.$index"
     fi
@@ -188,6 +210,16 @@ stop_guest() {
     return 1
 }
 if "$check_enrollment"; then
+    for pass in 1 2; do
+        boot 5 embedded
+        wait_for_ssh 5 "$admin"
+        ssh_node 5 "$admin" 'systemctl is-active --quiet hydaelyn-provision.service &&
+            test "$(uname -n)" = embedded-01 &&
+            test -L /var/lib/confexts/fleet.raw &&
+            test ! -e /var/lib/hydaelyn/fleet-seed-url &&
+            test "$(lsblk -bdno SIZE /dev/disk/by-partlabel/hydaelyn-state)" -ge 19326304256'
+        stop_guest 5 "$admin"
+    done
     boot 3 unenrolled
     measurement=
     for attempt in {1..90}; do
@@ -228,6 +260,10 @@ wait_for_ssh 1 "$admin"
 check_seed_enrollment 1 "$admin"
 check_privileges 1 "$admin"
 if "$check_rollback"; then
+    provisioning_hashes() {
+        ssh_node 1 "$1" 'run0 --pipe --no-ask-password sha256sum /dev/disk/by-partlabel/hydaelyn-enrollment /dev/disk/by-partlabel/hydaelyn-cidata'
+    }
+    provisioning_hashes "$admin" > "$work/provisioning.before"
     sha256sum "$common/boot.qcow2"
     mount_check baseline "$admin"
 fi
@@ -508,6 +544,8 @@ if "$check_rollback" || "$check_k3s"; then
         ssh_node 1 "$rotated" "systemctl is-active tailscaled && tailscale version"
     fi
     if "$check_rollback"; then
+        provisioning_hashes "$rotated" > "$work/provisioning.after"
+        cmp "$work/provisioning.before" "$work/provisioning.after"
         mount_check candidate-first "$rotated"
         for pass in 1 2; do
             reboot_node 1 "$rotated"
@@ -520,6 +558,8 @@ if "$check_rollback" || "$check_k3s"; then
         ssh_node 1 "$rotated" "run0 --pipe --no-ask-password bootctl set-oneshot hydaelyn_$version.efi"
         reboot_node 1 "$rotated"
         [[ $(guest_version 1 "$rotated") == "$version" ]]
+        provisioning_hashes "$rotated" > "$work/provisioning.after"
+        cmp "$work/provisioning.before" "$work/provisioning.after"
         mount_check recovered "$rotated"
         cmp "$mount_evidence/baseline.flags" "$mount_evidence/recovered.flags"
         if ssh_node 1 "$admin" true 2>/dev/null; then
