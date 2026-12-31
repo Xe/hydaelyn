@@ -99,6 +99,12 @@ Publish the versioned `fleet_*.raw`, `SHA256SUMS`, and `SHA256SUMS.gpg` from
 End the directory URL with the fleet name passed to `scripts/build-fleet`.
 Upload the image before replacing the manifest and its signature.
 
+You can also set `fleet_url` to a file such as `https://example.com/config/latest.raw`.
+Keep `SHA256SUMS` and `SHA256SUMS.gpg` beside the file.
+Hydaelyn reads the fleet name and version from the signed manifest.
+It sends URL query parameters only when it downloads the image.
+Each update checks the same URL. To roll out a new version, replace the file and both manifest files.
+
 Give each VM a NoCloud seed with a unique `instance-id` in `meta-data`.
 Use a VFAT or ISO9660 volume labeled `CIDATA`. Save this YAML in `user-data`.
 

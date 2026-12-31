@@ -2,20 +2,35 @@
 set -euo pipefail
 umask 022
 
-if (( $# < 1 || $# > 2 )) || [[ ${2:-} != '' && ${2:-} != --offline ]]; then
-    echo "Usage: hydaelyn-enroll BUNDLE-DIRECTORY [--offline]" >&2
+if (( $# < 1 || $# > 2 )) || [[ ${2:-} != '' && ${2:-} != --offline && ${2:-} != --if-newer ]]; then
+    echo "Usage: hydaelyn-enroll BUNDLE-DIRECTORY [--offline] | HTTPS-RAW-URL --if-newer" >&2
     exit 2
 fi
 [[ $EUID = 0 ]]
-source_dir=$1
+source=$1
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-cp -- "$source_dir/SHA256SUMS" "$source_dir/SHA256SUMS.gpg" "$stage/"
+fetch() {
+    curl -q --fail --silent --show-error --location --proto '=https' --globoff --output "$2" -- "$1"
+}
+
+if [[ ${2:-} == --if-newer ]]; then
+    path=${source%%[?#]*}
+    base=${path%/*}
+    fetch "$base/SHA256SUMS" "$stage/SHA256SUMS"
+    fetch "$base/SHA256SUMS.gpg" "$stage/SHA256SUMS.gpg"
+else
+    cp -- "$source/SHA256SUMS" "$source/SHA256SUMS.gpg" "$stage/"
+fi
 gpgv --keyring /usr/lib/hydaelyn/fleet-pubring.gpg "$stage/SHA256SUMS.gpg" "$stage/SHA256SUMS"
 mapfile -t lines < "$stage/SHA256SUMS"
 pattern='^([a-f0-9]{64}) \*(fleet_[a-z][a-z0-9_-]{0,30}_v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.([1-9][0-9]*|0[0-9][0-5][0-9]))?\.raw)$'
 [[ ${#lines[@]} = 1 && ${lines[0]} =~ $pattern ]]
 image=${BASH_REMATCH[2]}
-cp -- "$source_dir/$image" "$stage/$image"
+if [[ ${2:-} == --if-newer ]]; then
+    fetch "$source" "$stage/$image"
+else
+    cp -- "$source/$image" "$stage/$image"
+fi
 (cd "$stage" && sha256sum --check --strict SHA256SUMS)
 /usr/libexec/hydaelyn-activate-fleet "$stage/$image" "${@:2}"
