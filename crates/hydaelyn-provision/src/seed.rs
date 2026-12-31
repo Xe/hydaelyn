@@ -7,9 +7,8 @@ use crate::{Result, extensions::Image};
 
 const FLEET_URL_PATH: &str = "/var/lib/hydaelyn/fleet-seed-url";
 
-// Keep this in sync with the URL pattern in hydaelyn-fleet-update.
 static FLEET_URL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\Ahttps://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)*/[a-z][a-z0-9_-]{0,30}\z")
+    Regex::new(r"\A(?i:https)://[^/?#\s\x00-\x1f\x7f][^\s\x00-\x1f\x7f]*\z")
         .expect("valid fleet URL pattern")
 });
 
@@ -203,8 +202,8 @@ fn parse_cloud_config(input: &str) -> Result<Config> {
 }
 
 fn validate_url(url: &str) -> Result<()> {
-    if !FLEET_URL.is_match(url.strip_suffix('/').unwrap_or(url)) {
-        return Err("Use a single HTTPS fleet URL ending in the fleet name.".into());
+    if !FLEET_URL.is_match(url) {
+        return Err("Use a single HTTPS fleet URL.".into());
     }
     Ok(())
 }
@@ -282,6 +281,22 @@ write_files:
     }
 
     #[test]
+    fn accepts_https_urls_without_a_fleet_name() {
+        for url in [
+            "https://example.com",
+            "https://[::1]:8443/",
+            "https://example.com/fleets/UPPERCASE",
+            "https://example.com/a%20b?query=value#fragment",
+        ] {
+            let input = format!("version: 1\nfleet_url: '{url}'");
+            assert_eq!(
+                resolve(&input, "", "").unwrap().fleet_url.as_deref(),
+                Some(url)
+            );
+        }
+    }
+
+    #[test]
     fn rejects_invalid_documents_and_values() {
         for input in [
             "version: 2\nhostname: example",
@@ -292,8 +307,8 @@ write_files:
             "version: 1\nhostname: '-bad'",
             "version: 1\nhostname: bad..name",
             "version: 1\nfleet_url: http://example.com/fleets/example",
-            "version: 1\nfleet_url: https://example.com/fleets/example?query",
-            "version: 1\nfleet_url: https://example.com/fleets/UPPERCASE",
+            "version: 1\nfleet_url: https:///missing-host",
+            "version: 1\nfleet_url: https://example.com second",
             "version: 1\nfleet_url: |\n  https://example.com/fleets/example\n  second",
         ] {
             assert!(resolve(input, "", "").is_err(), "accepted {input}");
