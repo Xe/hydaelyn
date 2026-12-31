@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hydaelyn-docs
+  labels:
+    app.kubernetes.io/name: hydaelyn-docs
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - docs.hydaelyn.xeiaso.net
+      secretName: hydaelyn-docs-public-tls
+  rules:
+    - host: docs.hydaelyn.xeiaso.net
+      http:
+        paths:
+          - pathType: Prefix
+            path: "/"
+            backend:
+              service:
+                name: hydaelyn-docs
+                port:
+                  name: http

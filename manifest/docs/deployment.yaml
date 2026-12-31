@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hydaelyn-docs
+  annotations:
+    keel.sh/policy: force
+    keel.sh/trigger: poll
+    keel.sh/match-tag: "true"
+  labels:
+    app.kubernetes.io/name: hydaelyn-docs
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hydaelyn-docs
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hydaelyn-docs
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 65532
+      # Auxesia needs regular files at a stable path. Fetch the docs archive
+      # once before startup so the Pod does not depend on Git object formats.
+      initContainers:
+        - name: fetch-docs
+          image: curlimages/curl:8.12.1
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              work=$(mktemp -d /tmp/docs-XXXXXX)
+              trap 'rm -rf "$work"' EXIT
+              curl --fail --silent --show-error --location --retry 3 \
+                https://codeload.github.com/Xe/hydaelyn/tar.gz/refs/heads/main \
+                --output "$work/source.tar.gz"
+              tar -xzf "$work/source.tar.gz" -C "$work" hydaelyn-main/docs
+              test -s "$work/hydaelyn-main/docs/README.md"
+              cp -R "$work/hydaelyn-main/docs/." /git/
+          resources:
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+          volumeMounts:
+            - name: git
+              mountPath: /git
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            runAsUser: 65533
+            runAsGroup: 65533
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      containers:
+        - name: main
+          image: ghcr.io/tigrisdata/auxesia:latest
+          imagePullPolicy: "Always"
+          args:
+            - /git
+            - --listen
+            - 0.0.0.0:8080
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /llms.txt
+              port: http
+          resources:
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+            requests:
+              cpu: "250m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: git
+              mountPath: /git
+              readOnly: true
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: git
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
