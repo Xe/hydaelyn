@@ -88,7 +88,7 @@ ssh_node() {
     local index=$1 secret=$2
     shift 2
     ssh -F /dev/null -i "$secret" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 \
-        -o UserKnownHostsFile="$work/known_hosts" -o StrictHostKeyChecking=accept-new \
+        -o UserKnownHostsFile="$work/known_hosts.$index" -o StrictHostKeyChecking=accept-new \
         -p "$((port_base + index))" fleet-admin@127.0.0.1 "$@"
 }
 boot() {
@@ -311,7 +311,14 @@ if "$check_enrollment" || "$check_k3s"; then
     ssh_node 2 "$admin" 'test ! -e /etc/hostname &&
         test ! -e /var/lib/hydaelyn/fleet-seed-url &&
         systemctl is-active --quiet hydaelyn-provision.service'
-    [[ $(awk '{print $3}' "$work/known_hosts" | sort -u | wc -l) == 2 ]]
+    # Compare only the two clones. Other scenarios also connect to guests.
+    awk '
+        NF < 3 { next }
+        NR == FNR { keys[$3] = 1; first = 1; next }
+        $3 in keys { shared = 1 }
+        { second = 1 }
+        END { exit !(first && second && !shared) }
+    ' "$work/known_hosts.1" "$work/known_hosts.2"
     if ! "$check_k3s"; then
         stop_guest 2 "$admin"
         boot 1
