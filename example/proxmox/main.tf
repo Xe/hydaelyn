@@ -14,8 +14,8 @@ provider "proxmox" {
 }
 
 locals {
-  hydaelyn_version   = "v2026.12.20.0438"
-  hydaelyn_qcow2_url = "https://hydaelyn.xeiaso.net/img/devel/install/hydaelyn_v2026.12.20.0438.qcow2"
+  hydaelyn_version   = "v2026.12.30.0040"
+  hydaelyn_qcow2_url = "https://hydaelyn.xeiaso.net/img/devel/install/hydaelyn_v2026.12.30.0040.qcow2"
 }
 
 resource "proxmox_download_file" "hydaelyn" {
@@ -24,7 +24,7 @@ resource "proxmox_download_file" "hydaelyn" {
   file_name          = "hydaelyn_${local.hydaelyn_version}.qcow2"
   node_name          = "shachi"
   url                = local.hydaelyn_qcow2_url
-  checksum           = "84d66f7316d8a22a31768f175d481f48450dce5677303ff30cde4af0233c7a45"
+  checksum           = "34696a9e55e5f73d8ea50b7467e873d36957a4d05db73362324e5275311bc7f7"
   checksum_algorithm = "sha256"
 }
 

@@ -121,10 +121,12 @@ done
 
 if [[ -d $dist/base ]]; then
     install_url="$public/install/$install_image"
+    read -r image_sha256 _ < "$temp/$install_image.SHA256SUMS"
     cat > "$temp/version.json" <<EOF
 {
   "version": "$version",
   "image_url": "$install_url",
+  "image_sha256": "$image_sha256",
   "checksums_url": "$install_url.SHA256SUMS",
   "signature_url": "$install_url.SHA256SUMS.gpg"
 }

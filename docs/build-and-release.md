@@ -72,7 +72,9 @@ The public URL for this prefix is `https://hydaelyn.xeiaso.net/img/devel`.
 
 The channel's [version.json](https://hydaelyn.xeiaso.net/img/devel/version.json)
 describes the latest base release. It contains `version`, `image_url`,
-`checksums_url`, and `signature_url`. The publisher updates this file after
+`image_sha256`, `checksums_url`, and `signature_url`. The `image_sha256` field
+contains the SHA-256 digest of the qcow2 file at `image_url` in lowercase hexadecimal.
+The publisher updates this file after
 it checks the release artifacts. A K3s-only publish leaves the base release
 metadata in place.
 
