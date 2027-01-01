@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export GNUPGHOME=$work
+image=fleet_test_v2026.12.31.raw
+printf fixture > "$work/$image"
+(cd "$work" && sha256sum --binary "$image" > SHA256SUMS)
+gpg --batch --passphrase '' --quick-gen-key 'Fleet test' ed25519 sign 0
+gpg --batch --export > "$work/keyring.gpg"
+gpg --batch --detach-sign -o "$work/SHA256SUMS.gpg" "$work/SHA256SUMS"
+
+sed -e "s|state=/var/lib/hydaelyn|state=$work|" \
+    -e "s|/usr/bin/hydaelyn-enroll|$work/enroll|" \
+    mkosi.extra/usr/libexec/hydaelyn-fleet-update > "$work/update"
+sed -e '/^\[\[ \$EUID = 0 \]\]/d' \
+    -e "s|/usr/lib/hydaelyn/fleet-pubring.gpg|$work/keyring.gpg|" \
+    -e "s|/usr/libexec/hydaelyn-activate-fleet|$work/activate|" \
+    mkosi.extra/usr/bin/hydaelyn-enroll > "$work/enroll"
+cat > "$work/curl" <<'CURL'
+#!/usr/bin/env bash
+set -eu
+while [[ $1 != --output ]]; do shift; done
+case $4 in
+    https://example.org/Any/SHA256SUMS*) cp "$GNUPGHOME/${4##*/}" "$2" ;;
+    'https://example.org/Any/latest.raw?token=abc#part') cp "$GNUPGHOME/latest.raw" "$2" ;;
+    *) exit 1 ;;
+esac
+CURL
+cat > "$work/activate" <<'ACTIVATE'
+#!/usr/bin/env bash
+set -eu
+[[ ${1##*/} == fleet_test_v2026.12.31.raw && $2 == --if-newer ]]
+touch "$GNUPGHOME/activated"
+ACTIVATE
+chmod +x "$work"/{curl,enroll,activate}
+export PATH="$work:$PATH"
+echo 'https://example.org/Any/latest.raw?token=abc#part' > "$work/fleet-seed-url"
+printf corrupt > "$work/latest.raw"
+if bash "$work/update" 2>/dev/null || [[ -e $work/activated ]]; then exit 1; fi
+cp "$work/$image" "$work/latest.raw"
+bash "$work/update"
+[[ -e $work/activated ]]

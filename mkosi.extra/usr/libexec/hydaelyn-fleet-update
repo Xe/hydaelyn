@@ -5,10 +5,15 @@ state=/var/lib/hydaelyn
 active=/var/lib/confexts/fleet.raw
 mapfile -t lines < "$state/fleet-seed-url"
 url=${lines[0]:-}
+path=${url%%[?#]*}
+raw_pattern='^[Hh][Tt][Tt][Pp][Ss]://[^/]+/.*\.raw$'
+if [[ ${#lines[@]} == 1 && $path =~ $raw_pattern && ! $url =~ [[:space:][:cntrl:]] ]]; then
+    exec /usr/bin/hydaelyn-enroll "$url" --if-newer
+fi
 url=${url%/}
 pattern='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)*/([a-z][a-z0-9_-]{0,30})$'
 if [[ ${#lines[@]} != 1 || ! $url =~ $pattern ]]; then
-    echo "Use a single HTTPS fleet URL ending in the fleet name." >&2
+    echo "Use a single HTTPS fleet URL ending in the fleet name or a .raw file." >&2
     exit 2
 fi
 fleet=${BASH_REMATCH[3]}
