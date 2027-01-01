@@ -4,7 +4,8 @@ set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp "$1" "$work/fleet.json"
-cp example/fleet/yeetfile.js "$work/"
+# Match the legacy fleet name so the same channel can test migration.
+sed 's/"fleet-example"/"fleet-test"/' example/fleet/yeetfile.js > "$work/yeetfile.js"
 gpg --batch --passphrase '' --quick-generate-key 'Independent fleet test' nistp384 sign 1d
 signer=$(gpg --batch --with-colons --list-keys 'Independent fleet test' | awk -F: '$1=="fpr" {print $10; exit}')
 origin=$3/channel
@@ -17,7 +18,8 @@ common=$4
     "${YEET:-yeet}" --filter 'goarch == "amd64"'
 )
 mv "$work/dist/sysupdate" "$common/channel"
-bootstrap=bootstrap/fleet-example/amd64/fleet-example-updates.raw
+scripts/sign "$2" "$common/channel/fleet-test/amd64/SHA256SUMS" "$common/legacy-signature.gpg"
+bootstrap=bootstrap/fleet-test/amd64/fleet-test-updates.raw
 digest=$(sha256sum < "$common/channel/$bootstrap")
 cat > "$work/user-data" <<YAML
 version: 1
@@ -28,7 +30,7 @@ YAML
 printf 'instance-id: hydaelyn-channel\n' > "$work/meta-data"
 mkfs.vfat -n CIDATA -C "$common/channel.img" 1024
 mcopy -i "$common/channel.img" "$work/user-data" "$work/meta-data" ::
-scripts/build-fleet-channel "$common/channel/fleet-example/amd64/"*.raw \
+scripts/build-fleet-channel "$common/channel/fleet-test/amd64/"*.raw \
     "$common/channel/$bootstrap" "$signer" "$work/bundle"
 mkfs.vfat -n HYDAELYN -C "$common/channel-offline.img" 8192
 mcopy -i "$common/channel-offline.img" "$work/bundle/"* ::

@@ -1,0 +1,11 @@
+[package]
+name = "hydaelyn-fleet"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+libc = "0.2"
+regex-lite = "0.1"
+tempfile = "3"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }

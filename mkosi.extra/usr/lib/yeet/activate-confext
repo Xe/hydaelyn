@@ -1,13 +1,20 @@
 #!/usr/bin/bash
-# Only sysupdate or an authenticated offline installer may supply images.
+# Only sysupdate or an authenticated fleet installer may supply images.
 set -euo pipefail
 umask 022
 export LC_ALL=C
 store=/var/lib/hydaelyn/confexts
 discovery=/var/lib/confexts
 legacy=/var/lib/hydaelyn/fleet
-install -d -m 0755 "$discovery" "$store" /var/lib/hydaelyn/fleet
-exec 9>/var/lib/hydaelyn/fleet/lock
+mode=${2:-}
+if [[ $mode == --dry-run || $mode == --check-abort ]]; then
+    # A legacy enrollment already created the lock. Do not create state or
+    # replay a pending transaction while inspecting a migration.
+    exec 9<"$legacy/lock"
+else
+    install -d -m 0755 "$discovery" "$store" "$legacy"
+    exec 9>>"$legacy/lock"
+fi
 flock 9
 
 select_image() {
@@ -26,6 +33,10 @@ recover() {
     local state=$1 previous=''
     if [[ -L $state/committed ]]; then
         previous=$(readlink -e "$state/committed")
+        # An interrupted update may have saved the old link without ever
+        # committing its successor. It must not close the rollback window.
+        if [[ $state/previous -ef $state/committed ]]; then rm "$state/previous"; fi
+        rm -f "$state/installing"
     fi
     if [[ -f $state/installing && -z $previous ]]; then
         rm -f "$discovery/${state##*/}-updates.raw" "$legacy/channel"
@@ -39,6 +50,10 @@ recover() {
 
 for pending in "$store"/*/pending; do
     [[ -f $pending ]] || continue
+    if [[ $mode == --dry-run || $mode == --check-abort ]]; then
+        echo "Pending confext transaction requires recovery: $pending" >&2
+        exit 1
+    fi
     recover "${pending%/*}"
     if [[ $1 != --recover ]]; then
         systemd-confext refresh
@@ -52,12 +67,12 @@ component=$1
 stage=/var/lib/yeet/$component
 state=$store/$component
 active=$discovery/$component.raw
-install -d -m 0755 "$state/images"
-mode=${2:-}
-if [[ $mode == --abort ]]; then
+if [[ $mode == --abort || $mode == --check-abort ]]; then
     # Only the initial cutover may be aborted. Later key revocations must stand.
-    [[ -L $state/legacy && -L $state/committed && ! -L $state/previous ]]
+    [[ -L $state/legacy && -s $state/legacy && -L $state/committed && ! -L $state/previous ]]
+    [[ $active -ef $state/committed && ! -L $discovery/fleet.raw && ! -e $discovery/fleet.raw ]]
     [[ $(cat "$legacy/channel") == "$component" ]]
+    if [[ $mode == --check-abort ]]; then exit 0; fi
     touch "$state/pending" "$state/installing"
     sync -f "$state"
     rm "$state/committed"
@@ -69,13 +84,27 @@ if [[ $mode == --abort ]]; then
     rm "$state/pending"
     exit 0
 fi
+bootstrap=''
 if [[ -n $mode ]]; then
-    [[ $mode == --migrate || $mode == --first-boot ]]
+    [[ $mode == --migrate || $mode == --dry-run || $mode == --first-boot ]]
     image=$(realpath -e "$3")
     stage=${image%/*}
     [[ ! -e $legacy/channel && ! -L $state/committed ]]
-    [[ ! -e $discovery/$component-updates.raw && ! -L $discovery/$component-updates.raw ]]
+    bootstrap=$stage/$component-updates.raw
+    installed=$discovery/$component-updates.raw
+    [[ -s $bootstrap && -f $bootstrap ]]
+    if [[ -e $installed || -L $installed ]]; then
+        if [[ $mode == --first-boot || ! -f $installed ]] ||
+           [[ $(sha256sum < "$installed") != "$(sha256sum < "$bootstrap")" ]]; then
+            echo "Conflicting bootstrap: $installed" >&2
+            exit 1
+        fi
+    fi
 else
+    if [[ $component == fleet-* && ( -L $discovery/fleet.raw || -e $discovery/fleet.raw ) ]]; then
+        echo "Run hydaelyn-fleet migrate before activating $component" >&2
+        exit 1
+    fi
     image=$(realpath -e "$stage/current")
 fi
 case $(uname -m) in
@@ -107,22 +136,28 @@ if [[ -L $state/committed ]]; then
 else
     [[ ! -e $active && ! -L $active ]]
 fi
+replaced=$previous
+if [[ $mode == --migrate || $mode == --dry-run ]]; then
+    [[ $component == fleet-* && -L $discovery/fleet.raw ]]
+    replaced=$(readlink -e "$discovery/fleet.raw")
+    [[ ${replaced%/*} == "$legacy" && -s $replaced ]]
+    old=${replaced##*/}
+    [[ $old == "fleet_${component#fleet-}_${old##*_}" && ${old##*_} == v*.raw ]]
+    old=${old##*_}
+    systemd-analyze compare-versions "$version" gt "${old%.raw}"
+elif [[ $mode == --first-boot ]]; then
+    [[ ! -e $discovery/fleet.raw && ! -e /var/lib/hydaelyn/fleet-seed-url ]]
+fi
+if [[ $mode == --dry-run ]]; then
+    exec unshare --mount /usr/libexec/hydaelyn-confext-preflight "$image" "$replaced" "$component" "$bootstrap"
+fi
+install -d -m 0755 "$state/images"
 if [[ $candidate != "$previous" ]]; then
     install -m 0644 "$image" "$state/staged"
     mv -Tf "$state/staged" "$candidate"
 fi
-replaced=$previous
-if [[ $mode == --migrate ]]; then
-    replaced=$(readlink -e "$discovery/fleet.raw")
-    old=${replaced##*/}
-    [[ $old == "fleet_${component#fleet-}_"*.raw ]]
-    old=${old##*_}
-    systemd-analyze compare-versions "$version" gt "${old%.raw}"
-    select_image "$replaced" "$state/legacy"
-elif [[ $mode == --first-boot ]]; then
-    [[ ! -e $discovery/fleet.raw && ! -e /var/lib/hydaelyn/fleet-seed-url ]]
-fi
-unshare --mount /usr/libexec/hydaelyn-confext-preflight "$candidate" "$replaced"
+unshare --mount /usr/libexec/hydaelyn-confext-preflight "$candidate" "$replaced" "$component" "$bootstrap"
+if [[ $mode == --migrate ]]; then select_image "$replaced" "$state/legacy"; fi
 touch "$state/pending"
 sync -f "$state"
 rollback() {
@@ -134,7 +169,7 @@ rollback() {
 }
 trap rollback EXIT
 if [[ -n $mode ]]; then
-    install -m 0644 "$stage/$component-updates.raw" "$state/bootstrap"
+    install -m 0644 "$bootstrap" "$state/bootstrap"
     touch "$state/installing"
     sync -f "$state"
     echo "$component" > "$legacy/channel"
@@ -145,7 +180,10 @@ select_image "$candidate" "$active"
 systemd-confext refresh
 merged
 if [[ -n $mode ]]; then
-    [[ -L /etc/systemd/system/yeet-required.target.requires/yeet-ensure@$component.service ]]
+    grep -Fxq -- "$component-updates" /etc/.systemd-confext/confexts
+    units=/etc/systemd/system
+    [[ $(readlink "$units/yeet-required.target.requires/yeet-ensure@$component.service") == /usr/lib/systemd/system/yeet-ensure@.service ]]
+    [[ $(readlink "$units/timers.target.wants/yeet-sysupdate@$component.timer") == /usr/lib/systemd/system/yeet-sysupdate@.timer ]]
     [[ -f /etc/userdb/hydaelyn-admin.group ]]
 fi
 systemctl daemon-reload
