@@ -90,7 +90,7 @@ version=${version%"_$arch.raw"}
 [[ $image == "$stage/${component}_${version}_$arch.raw" && -f $image && -s $image ]]
 candidate=$state/images/$name
 merged() {
-    grep -Fxq -- "$component" /etc/.systemd-confext/extensions
+    grep -Fxq -- "$component" /etc/.systemd-confext/confexts
 }
 previous=''
 if [[ -L $state/committed ]]; then

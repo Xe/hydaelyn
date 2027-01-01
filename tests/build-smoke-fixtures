@@ -70,6 +70,14 @@ done
 # Measure the base image before any configuration or system extension is active.
 unit_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/system"
 mkdir -p "$unit_dir/multi-user.target.wants"
+# SSH is deliberately unavailable if required enrollment fails. Keep the
+# activation error visible on the disposable guest's serial console.
+mkdir -p "$unit_dir/yeet-sysupdate@fleet-example.service.d"
+cat > "$unit_dir/yeet-sysupdate@fleet-example.service.d/console.conf" <<'UNIT'
+[Service]
+StandardOutput=journal+console
+StandardError=inherit
+UNIT
 cat > "$unit_dir/hydaelyn-idle-memory.service" <<'UNIT'
 [Unit]
 Description=Measure unconfigured Hydaelyn idle memory

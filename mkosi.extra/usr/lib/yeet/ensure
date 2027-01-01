@@ -5,7 +5,7 @@ component=$1
 ready() {
     if [[ -e /var/lib/hydaelyn/confexts/$component/committed ]]; then
         [[ /var/lib/confexts/$component.raw -ef /var/lib/hydaelyn/confexts/$component/committed ]] &&
-            grep -Fxq -- "$component" /etc/.systemd-confext/extensions
+            grep -Fxq -- "$component" /etc/.systemd-confext/confexts
     else
         [[ -f /var/lib/extensions/$component.raw ]] &&
             grep -Fxq -- "$component" /usr/.systemd-sysext/extensions

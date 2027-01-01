@@ -7,17 +7,16 @@ export WORK=$work PATH=$work:$PATH
 stage=$work/var/lib/yeet/example
 link=$work/var/lib/confexts/example.raw
 state=$work/var/lib/hydaelyn/confexts/example
-mkdir -p "$stage"
+mkdir -p "$stage" "$work/etc/.systemd-confext"
+sed -e "s|/var/lib/|$work/var/lib/|g" -e "s|/etc/|$work/etc/|g" \
+    mkosi.extra/usr/lib/yeet/ensure > "$work/ensure"
 sed -e "s|/var/lib/|$work/var/lib/|g" \
-    -e "s|/etc/.systemd-confext/extensions|$work/merged|g" \
+    -e "s|/etc/|$work/etc/|g" \
     -e 's|/usr/libexec/hydaelyn-check-accounts|check-accounts|g' \
-    -e "s|/etc/systemd/|$work/etc/systemd/|g" \
-    -e "s|/etc/userdb/|$work/etc/userdb/|g" \
-    -e "s|/etc/tmpfiles.d/|$work/etc/tmpfiles.d/|g" \
     mkosi.extra/usr/lib/yeet/activate-confext > "$work/activate"
 cat >"$work/systemd-confext" <<'MOCK'
 #!/usr/bin/env bash
-printf 'example\nfleet-lab\n' > "$WORK/merged"
+printf 'example\nfleet-lab\n' > "$WORK/etc/.systemd-confext/confexts"
 MOCK
 cat >"$work/check-accounts" <<'MOCK'
 #!/usr/bin/env bash
@@ -35,6 +34,12 @@ stage_version() {
 }
 stage_version 1.0.0
 activate
+# A committed image must satisfy readiness without a download.
+printf '#!/bin/sh\nexit 1\n' > "$work/no-network"
+chmod +x "$work/no-network"
+ln -sf "$work/no-network" "$work/systemctl"
+bash "$work/ensure" example
+ln -sf /usr/bin/true "$work/systemctl"
 activate
 echo changed > "$stage/current"
 if activate; then exit 1; fi
