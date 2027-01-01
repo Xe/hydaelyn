@@ -27,7 +27,7 @@ chmod 0644 "$initrd_hostname"
 chmod 0755 /usr/bin/unix_chkpwd
 chmod u-s /usr/bin/mount /usr/bin/umount
 dracut --force --no-hostonly --no-hostonly-cmdline --compress 'zstd -T2' \
-    --add 'systemd systemd-veritysetup' \
+    --add 'systemd systemd-veritysetup systemd-pcrextend tpm2-tss' \
     --add-drivers 'erofs dm_verity virtio_pci virtio_blk virtio_scsi' \
     --include "$initrd_hostname" /etc/hostname \
     --include /usr/lib/sysctl.d/90-hydaelyn.conf /usr/lib/sysctl.d/90-hydaelyn.conf \
@@ -37,5 +37,12 @@ dracut --force --no-hostonly --no-hostonly-cmdline --compress 'zstd -T2' \
     cd "$initrd_tree"
     lsinitrd --unpack "$ARTIFACTDIR/io.mkosi.initrd/hydaelyn.img"
     test -e init
+    # systemd can only initialize NvPCRs before the switch to the real root.
+    test -x usr/lib/systemd/systemd-tpm2-setup
+    test -f usr/lib/systemd/system/systemd-tpm2-setup-early.service
+    test -L usr/lib/systemd/system/sysinit.target.wants/systemd-tpm2-setup-early.service
+    for definition in /usr/lib/nvpcr/*.nvpcr; do
+        test -f ".$definition"
+    done
     bash "$SRCDIR/check-zero-suid" .
 )
