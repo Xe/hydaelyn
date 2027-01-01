@@ -7,6 +7,10 @@ After=systemd-userdbd.socket
 
 [Service]
 Type=oneshot
+StandardOutput=kmsg+console
+StandardError=inherit
+SyslogLevel=notice
+SyslogLevelPrefix=no
 RemainAfterExit=yes
 TimeoutStartSec=6min
 ExecStart=/usr/bin/hydaelyn-fleet-channel --first-boot
@@ -14,9 +18,6 @@ ExecStart=/usr/bin/systemctl daemon-reload
 ExecStart=/usr/bin/systemctl start yeet-required.target
 ExecStart=/usr/libexec/hydaelyn-check-accounts
 ExecStartPost=/usr/bin/echo Hydaelyn required configuration is ready.
-ExecStopPost=/usr/bin/bash -c 'if [[ $$SERVICE_RESULT != success ]]; then echo "Hydaelyn required configuration failed. See journal for details."; fi'
-StandardOutput=kmsg+console
-StandardError=journal
 
 [Install]
 RequiredBy=hydaelyn-sshd.service

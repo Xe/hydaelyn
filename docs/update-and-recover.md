@@ -26,6 +26,13 @@ Hydaelyn boots with kernel integrity lockdown. It disables debugfs, kexec,
 and console SysRq. Use a normal reboot for updates and recovery.
 The stock kernel still exposes `/proc/sysrq-trigger` to privileged processes.
 
+## Inspect update output
+
+Use `run0 dmesg` to inspect recent update output. Use
+`journalctl -b -u yeet-sysupdate@fleet-example.service` for one component.
+The kernel ring buffer can overwrite earlier lines. Review raw errors
+for sensitive URLs and host details before sharing a log.
+
 ## Abort an experimental fleet cutover
 
 From a recovery console, check the saved legacy policy before restoring it.

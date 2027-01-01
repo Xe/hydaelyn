@@ -8,6 +8,10 @@ ConditionPathExistsGlob=/var/lib/hydaelyn/confexts/*/pending
 
 [Service]
 Type=oneshot
+StandardOutput=kmsg
+StandardError=inherit
+SyslogLevel=notice
+SyslogLevelPrefix=no
 ExecStart=/usr/lib/yeet/activate-confext --recover
 
 [Install]
