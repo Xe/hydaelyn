@@ -362,6 +362,8 @@ systemctl is-active --quiet hydaelyn-fleet-update.timer
 curl -fsS "$1" -o "$3"
 systemd-confext refresh
 systemctl daemon-reload
+systemctl start yeet-ensure@fleet-test.service
+[[ -L /var/lib/confexts/fleet.raw && ! -e /var/lib/yeet/fleet-test/current ]]
 mkdir -p /var/lib/yeet/fleet-test
 SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/fleet-test.gpg \
     /usr/lib/systemd/systemd-sysupdate --component=fleet-test update

@@ -276,6 +276,7 @@ run0 hydaelyn-fleet status
 
 If you already installed the bootstrap, use its path instead.
 An installed bootstrap must match the pinned image.
+At boot, Hydaelyn keeps the matching legacy fleet active until you migrate it.
 This command still needs the online signed manifest.
 It checks cached payloads against that manifest before reuse.
 
