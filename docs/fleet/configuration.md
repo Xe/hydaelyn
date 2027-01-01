@@ -6,6 +6,8 @@ description: Define accounts, SSH keys, reboot policy, and extensions before you
 
 # Create your own fleet configuration
 
+[Build your own fleet confext](custom-fleet.md) covers the experimental Yeet workflow.
+
 A fleet shares one account list and update policy across its nodes.
 This example creates a fleet called `lab` with one administrator.
 You need Python 3, OpenSSH tools, and your SSH public key.

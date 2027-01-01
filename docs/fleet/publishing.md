@@ -6,6 +6,8 @@ description: Build and publish a signed fleet image with Yeet.
 
 # Build a Hydaelyn fleet image with Yeet
 
+[Build your own fleet confext](custom-fleet.md) covers the experimental Yeet workflow.
+
 A fleet image is a configuration extension that supplies user accounts and SSH public keys. Yeet runs Hydaelyn's fleet builder and checks its output. The builder produces a zstd EROFS image, a signed sysupdate manifest, and a FAT enrollment disk. [Yeet API](https://tangled.org/techaro.lol/yeet/blob/main/doc/api.md)
 
 ## Publish the Xe fleet in one command
@@ -39,7 +41,7 @@ choose a fresh version.
 4. Use the OpenPGP ECDSA P-384 signing key whose public key your Hydaelyn image trusts for fleets.
 
 ```sh
-GOBIN="$(go env GOPATH)/bin" go install github.com/TecharoHQ/yeet/cmd/yeet@v0.13.0
+GOBIN="$(go env GOPATH)/bin" go install github.com/TecharoHQ/yeet/cmd/yeet@v0.16.0
 export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 

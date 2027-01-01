@@ -6,6 +6,8 @@ description: Learn how to build a Hydaelyn image, deploy a VM, and manage a flee
 
 # Hydaelyn documentation
 
+[Build your own fleet confext](fleet/custom-fleet.md) covers the experimental Yeet workflow.
+
 Hydaelyn is an immutable Arch Linux distribution for x86-64 UEFI VMs.
 The root filesystem is read-only. A separate partition preserves `/var` across OS updates.
 

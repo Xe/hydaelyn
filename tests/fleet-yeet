@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scripts=$PWD/scripts
+work=$(mktemp -d)
+export GNUPGHOME=$work/gnupg
+trap 'gpgconf --kill gpg-agent || true; rm -rf "$work"' EXIT
+mkdir -m 700 "$GNUPGHOME"
+cp example/fleet/{fleet.json,yeetfile.js} "$work"
+cd "$work"
+git init -q
+git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgsign=false commit --allow-empty -qm fixture
+unset FLEET_DESTINATION
+export FLEET_ACTIVATE=yes FLEET_BASE_URL=https://example.org/test HYDAELYN_VERSION=v2026.12.31.1842
+ssh-keygen -q -t ed25519 -N '' -f key
+sed -i "s|REPLACE_WITH_SSH_PUBLIC_KEY|$(cat key.pub)|" fleet.json
+sed -i 's/"automatic_reboots": false/"automatic_reboots": true/;s/"extensions": \[\]/"extensions": ["tailscale", "k3s"]/' fleet.json
+gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key test@example.invalid ed25519 sign 0
+FLEET_SIGNING_FINGERPRINT=$(gpg --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10;exit}')
+export FLEET_SIGNING_FINGERPRINT
+"${YEET:-yeet}"
+for arch in amd64 arm64; do
+    dir=dist/sysupdate/fleet-example/$arch
+    gpg --verify "$dir/SHA256SUMS.gpg" "$dir/SHA256SUMS"
+    (cd "$dir"; sha256sum -c SHA256SUMS)
+    fsck.erofs --extract="$arch" "$dir/fleet-example_${HYDAELYN_VERSION}_$arch.raw"
+    test "$(stat -c %a "$arch/etc/userdb/alice.user-privileged")" = 600
+    test "$(readlink "$arch/etc/userdb/20000.user")" = alice.user
+    test -f "$arch/etc/userdb/alice:hydaelyn-admin.membership"
+    fsck.erofs --extract="bootstrap-$arch" "dist/sysupdate/bootstrap/fleet-example/$arch/fleet-example-updates.raw"
+    test -L "bootstrap-$arch/etc/systemd/system/yeet-required.target.requires/yeet-ensure@fleet-example.service"
+done
+
+# Compare records semantically, ignoring JSON whitespace and field ordering.
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$scripts" python3 - "$scripts/build-fleet" <<'PY'
+import json
+import runpy
+import stat
+import sys
+from pathlib import Path
+
+legacy = Path("legacy")
+runpy.run_path(sys.argv[1])["build_fleet"](legacy, json.loads(Path("fleet.json").read_text()))
+
+def policy(root):
+    entries = {}
+    for name in ["userdb", "tmpfiles.d", "hydaelyn"]:
+        for path in (root / "etc" / name).rglob("*"):
+            if path.is_symlink():
+                value = path.readlink()
+            elif path.is_dir():
+                continue
+            elif name == "userdb":
+                value = json.loads(path.read_text())
+            else:
+                value = path.read_bytes()
+            entries[path.relative_to(root)] = (stat.S_IMODE(path.lstat().st_mode), value)
+    return entries
+
+for arch in ["amd64", "arm64"]:
+    assert policy(Path(arch)) == policy(legacy), arch
+PY
+
+"$scripts/build-fleet-channel" \
+    dist/sysupdate/fleet-example/amd64/fleet-example_*_amd64.raw \
+    dist/sysupdate/bootstrap/fleet-example/amd64/fleet-example-updates.raw \
+    "$FLEET_SIGNING_FINGERPRINT" bundle
+(cd bundle; gpg --verify CHANNEL.gpg CHANNEL; sha256sum --strict --check CHANNEL)
