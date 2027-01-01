@@ -27,7 +27,7 @@ fn main() -> ExitCode {
     match provision() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Provisioning failed: {error}");
+            eprintln!("{error}");
             ExitCode::FAILURE
         }
     }
@@ -42,7 +42,7 @@ fn provision() -> Result<()> {
         (cloud::fetch(provider)?, provider.name())
     } else {
         println!("No CIDATA seed or supported cloud platform found.");
-        (seed::Config::default(), "no seed")
+        return Ok(());
     };
 
     extensions::install(&config)?;
@@ -62,6 +62,7 @@ fn provision() -> Result<()> {
             println!("Installed the fleet seed URL from {source}.");
         }
     }
+    println!("Provisioning complete.");
     Ok(())
 }
 

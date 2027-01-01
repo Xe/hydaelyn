@@ -258,6 +258,8 @@ mount_check() {
 boot 1
 wait_for_ssh 1 "$admin"
 check_seed_enrollment 1 "$admin"
+ssh_node 1 "$admin" 'run0 --pipe --no-ask-password dmesg' | grep -F 'Provisioning complete.' >/dev/null
+grep -aFq 'Provisioning complete.' "$work/serial.1"
 check_privileges 1 "$admin"
 if "$check_rollback"; then
     provisioning_hashes() {
@@ -614,5 +616,6 @@ if "$check_enrollment"; then
     ssh_node 3 "$admin" 'test ! -e /var/lib/hydaelyn/fleet-seed-url &&
         systemctl is-failed --quiet hydaelyn-provision.service &&
         run0 --pipe --no-ask-password journalctl -b -u hydaelyn-provision.service --grep="Use a single HTTPS fleet URL"'
+    ssh_node 3 "$admin" 'run0 --pipe --no-ask-password dmesg' | grep -F 'Use a single HTTPS fleet URL' >/dev/null
     stop_guest 3 "$admin"
 fi

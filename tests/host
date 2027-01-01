@@ -64,6 +64,12 @@ except ValueError as error:
 else:
     raise AssertionError("Accepted fleet account named systemd-journal")
 units = Path("mkosi.extra/usr/lib/systemd/system")
+for unit in ("hydaelyn-provision", "hydaelyn-update", "hydaelyn-fleet-bootstrap",
+             "hydaelyn-fleet-update", "yeet-sysupdate@"):
+    output = "kmsg+console" if unit == "hydaelyn-provision" else "kmsg"
+    lines = (units / f"{unit}.service").read_text().splitlines()
+    assert {f"StandardOutput={output}", "StandardError=inherit",
+            "SyslogLevel=notice", "SyslogLevelPrefix=no"} <= set(lines), unit
 service = (units / "yeet-sysupdate@.service").read_text().splitlines()
 timer = (units / "yeet-sysupdate@.timer").read_text().splitlines()
 assert not any("%I" in line for line in service + timer)

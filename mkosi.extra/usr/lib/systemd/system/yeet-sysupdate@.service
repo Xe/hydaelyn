@@ -8,6 +8,10 @@ AssertFileNotEmpty=/etc/yeet/keys/%i.gpg
 
 [Service]
 Type=oneshot
+StandardOutput=kmsg
+StandardError=inherit
+SyslogLevel=notice
+SyslogLevelPrefix=no
 Environment=SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/%i.gpg
 StateDirectory=yeet/%i
 StateDirectoryMode=0755

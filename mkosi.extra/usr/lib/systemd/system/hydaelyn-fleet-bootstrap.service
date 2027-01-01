@@ -9,6 +9,10 @@ ConditionPathExists=!/var/lib/confexts/fleet.raw
 
 [Service]
 Type=oneshot
+StandardOutput=kmsg
+StandardError=inherit
+SyslogLevel=notice
+SyslogLevelPrefix=no
 ExecStart=/usr/bin/systemctl start hydaelyn-fleet-update.service
 
 [Install]
