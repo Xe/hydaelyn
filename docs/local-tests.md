@@ -14,6 +14,9 @@ signatures and compares the extracted policy with the Python builder.
 It does not publish artifacts.
 
 Run `tests/host` for checks that do not start a VM.
+Install Yeet v0.16.0 on PATH before building smoke fixtures. The enrollment
+scenario tests pinned bootstrap enrollment, a cached reboot without the
+channel server and initial enrollment from a signed offline bundle.
 Run `tests/release-smoke` for the base release tests.
 The local release tests run one 768 MiB VM at a time.
 In GitHub Actions, one job builds fixtures for the enrollment, rollback, and

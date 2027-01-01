@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 tests/zero-suid
 tests/sudo-wrapper
 tests/yeet
+tests/confext
 tests/fleet-runtimes
 tests/flash
 

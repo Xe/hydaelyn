@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Use the same public key and trust root as the legacy enrollment fixture.
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp "$1" "$work/fleet.json"
+cp example/fleet/yeetfile.js "$work/"
+signer=$2
+origin=$3/channel
+common=$4
+(
+    cd "$work"
+    unset FLEET_DESTINATION
+    export FLEET_ACTIVATE=yes HYDAELYN_VERSION=v2026.01.01.0001
+    export FLEET_BASE_URL=$origin FLEET_SIGNING_FINGERPRINT=$signer
+    "${YEET:-yeet}" --filter 'goarch == "amd64"'
+)
+mv "$work/dist/sysupdate" "$common/channel"
+bootstrap=bootstrap/fleet-example/amd64/fleet-example-updates.raw
+digest=$(sha256sum < "$common/channel/$bootstrap")
+cat > "$work/user-data" <<YAML
+version: 1
+confexts:
+  - url: $origin/$bootstrap
+    sha256: "${digest%% *}"
+YAML
+printf 'instance-id: hydaelyn-channel\n' > "$work/meta-data"
+mkfs.vfat -n CIDATA -C "$common/channel.img" 1024
+mcopy -i "$common/channel.img" "$work/user-data" "$work/meta-data" ::
+scripts/build-fleet-channel "$common/channel/fleet-example/amd64/"*.raw \
+    "$common/channel/$bootstrap" "$signer" "$work/bundle"
+mkfs.vfat -n HYDAELYN -C "$common/channel-offline.img" 8192
+mcopy -i "$common/channel-offline.img" "$work/bundle/"* ::

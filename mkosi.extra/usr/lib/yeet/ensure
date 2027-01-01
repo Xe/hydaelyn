@@ -1,0 +1,19 @@
+#!/usr/bin/bash
+set -euo pipefail
+component=$1
+[[ $component =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,230}$ ]]
+ready() {
+    if [[ -e /var/lib/hydaelyn/confexts/$component/committed ]]; then
+        [[ /var/lib/confexts/$component.raw -ef /var/lib/hydaelyn/confexts/$component/committed ]] &&
+            grep -Fxq -- "$component" /etc/.systemd-confext/confexts
+    else
+        [[ -f /var/lib/extensions/$component.raw ]] &&
+            grep -Fxq -- "$component" /usr/.systemd-sysext/extensions
+    fi
+}
+if ! ready; then
+    trap 'systemctl --no-block stop "yeet-sysupdate@$component.service"; exit 1' TERM
+    systemctl start "yeet-sysupdate@$component.service" &
+    wait "$!"
+    ready
+fi

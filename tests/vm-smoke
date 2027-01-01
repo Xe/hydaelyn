@@ -104,6 +104,9 @@ boot() {
                 provision=("${offline_seed[@]}")
             fi
             ;;
+        channel|channel-offline)
+            provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/$mode.img")
+            ;;
         legacy) provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/legacy-seed.img") ;;
         invalid)
             provision=("${offline_seed[@]}" -drive "if=virtio,format=raw,readonly=on,file=$common/invalid-seed.img")
@@ -615,4 +618,24 @@ if "$check_enrollment"; then
         systemctl is-failed --quiet hydaelyn-provision.service &&
         run0 --pipe --no-ask-password journalctl -b -u hydaelyn-provision.service --grep="Use a single HTTPS fleet URL"'
     stop_guest 3 "$admin"
+fi
+
+if "$check_enrollment"; then
+    cp -r "$common/channel" "$work/www/"
+    boot 6 channel
+    wait_for_ssh 6 "$admin"
+    ssh_node 6 "$admin" 'systemctl is-active --quiet yeet-ensure@fleet-example.service &&
+        test -L /var/lib/confexts/fleet-example.raw'
+    stop_guest 6 "$admin"
+
+    # The cached payload and the offline disk must each work without a server.
+    mv "$work/www/channel" "$work/unavailable"
+    boot 6 unenrolled
+    wait_for_ssh 6 "$admin"
+    stop_guest 6 "$admin"
+    boot 7 channel-offline
+    wait_for_ssh 7 "$admin"
+    ssh_node 7 "$admin" 'systemctl is-active --quiet hydaelyn-required.service &&
+        test -L /var/lib/confexts/fleet-example.raw'
+    stop_guest 7 "$admin"
 fi

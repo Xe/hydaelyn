@@ -70,6 +70,14 @@ done
 # Measure the base image before any configuration or system extension is active.
 unit_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/system"
 mkdir -p "$unit_dir/multi-user.target.wants"
+# SSH is deliberately unavailable if required enrollment fails. Keep the
+# activation error visible on the disposable guest's serial console.
+mkdir -p "$unit_dir/yeet-sysupdate@fleet-example.service.d"
+cat > "$unit_dir/yeet-sysupdate@fleet-example.service.d/console.conf" <<'UNIT'
+[Service]
+StandardOutput=journal+console
+StandardError=inherit
+UNIT
 cat > "$unit_dir/hydaelyn-idle-memory.service" <<'UNIT'
 [Unit]
 Description=Measure unconfigured Hydaelyn idle memory
@@ -171,6 +179,7 @@ PYTHON
     rm "$common/$identity.pub"
 }
 make_bundle v2026.01.01.0000 admin "$common/fleet/initial"
+tests/build-channel-fixtures "$work/users.json" "$fleet_signer" "$origin" "$common"
 make_bundle v2026.01.01.0023 rotated "$common/fleet/rotated"
 if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
     python3 - "$work/users.json" <<'PYTHON' > "$work/tailscale-policy.json"

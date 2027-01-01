@@ -6,6 +6,8 @@ description: Enroll a VM with instance metadata or a local enrollment disk.
 
 # Enroll a VM
 
+[Build your own fleet confext](custom-fleet.md) covers the experimental Yeet workflow.
+
 Create a fleet input file with one record for each user.
 Replace the example key with a full OpenSSH public key.
 Keep each UID stable across fleet releases.
@@ -196,3 +198,30 @@ For a fleet update, copy the new `fleet_*.raw`, `SHA256SUMS`, and
 `SHA256SUMS.gpg` to a directory on the VM. Run
 `run0 hydaelyn-enroll DIRECTORY` from an existing admin session.
 Test the new key in a second session before you close the first session.
+
+## Experimental offline channel enrollment
+
+Build an activation-enabled [custom fleet](custom-fleet.md). Sign the payload
+and bootstrap together with a key in the target OS fleet keyring. Run this
+from Hydaelyn with the absolute path to the example's output directory.
+
+```sh
+root=/path/to/example-fleet/dist/sysupdate
+scripts/build-fleet-channel \
+  "$root/fleet-example/amd64/fleet-example_v2026.12.31.1842_amd64.raw" \
+  "$root/bootstrap/fleet-example/amd64/fleet-example-updates.raw" \
+  "$FLEET_SIGNING_FINGERPRINT" bundle
+```
+
+Copy the four files from `bundle` to the root of a FAT volume labeled
+`HYDAELYN`. Attach it before first boot. Do not supply a legacy fleet URL.
+The host verifies the two-file manifest before it stages the images.
+Detach the volume after checking SSH from another session.
+
+For a disposable legacy node, first check console access, both OS slots,
+the old image, seed and timer state. Compare the extracted user records.
+The new component must be `fleet-<old name>` with a higher version.
+Run `run0 hydaelyn-fleet-channel --migrate /path/to/bundle` from the console.
+Validation failure restores the legacy selection. Keep the saved image
+and confirm access before removing any recovery material. This path
+still needs VM testing before production use.

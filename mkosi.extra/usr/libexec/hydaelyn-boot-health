@@ -6,6 +6,7 @@ IFS= read -r mapper_uuid < "/sys/class/block/$(basename "$(readlink -f "$root")"
 [[ $mapper_uuid == CRYPT-VERITY-* ]]
 [[ $(findmnt -no OPTIONS --mountpoint /var) == rw,* ]]
 /usr/lib/systemd/systemd-networkd-wait-online --timeout=45 --any
-if [[ -L /var/lib/confexts/fleet.raw ]]; then
+systemctl is-active --quiet hydaelyn-required.service
+if [[ -L /var/lib/confexts/fleet.raw || -e /var/lib/hydaelyn/admin-required ]]; then
     systemctl is-active --quiet hydaelyn-sshd.service
 fi
