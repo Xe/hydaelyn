@@ -118,7 +118,8 @@ Preserve directory enrollment for legacy nodes. If PR #14 lands, also
 test its direct-file enrollment path before migration.
 A raw URL alone cannot specify a trusted channel key and schedule. Provision
 the new bootstrap explicitly. For offline media include a verified initial
-payload and bootstrap, authenticated by an existing trusted key. Feed the
+payload and bootstrap. Use a separately pinned bootstrap key or the
+OS fleet keyring to authenticate the bundle. Feed the
 payload to the same activation path. Retain legacy media support until tested.
 
 1. Publish equivalent policy at a higher version. Record the old identity,

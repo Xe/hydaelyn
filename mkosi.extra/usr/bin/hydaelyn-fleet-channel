@@ -15,7 +15,10 @@ if [[ $mode == --abort ]]; then
 fi
 if [[ $mode == --first-boot ]]; then
     source_dir=/run/hydaelyn-channel
+    [[ ! -e /run/hydaelyn-channel-failed ]]
     [[ -d $source_dir ]] || exit 0
+    # Never fall back to the OS signer after a failed seed or pin check.
+    systemctl is-active --quiet hydaelyn-provision.service
 elif [[ $mode != --stage && $mode != --migrate ]]; then
     echo "Usage: hydaelyn-fleet-channel --migrate BUNDLE-DIRECTORY" >&2
     exit 2
@@ -23,9 +26,13 @@ fi
 source_dir=$(realpath -e "$source_dir")
 work=$(mktemp -d /run/channel.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
-cp -- "$source_dir"/CHANNEL{,.gpg} "$work/"
+# Before authentication, accept only the two exact names below. Bound
+# untrusted reads into /run and never copy a pin from the enrollment disk.
+for file in CHANNEL CHANNEL.gpg; do
+    [[ $(stat -c %s "$source_dir/$file") -le 65536 ]]
+    cp -- "$source_dir/$file" "$work/"
+done
 cd "$work"
-gpgv --keyring /usr/lib/hydaelyn/fleet-pubring.gpg CHANNEL.gpg CHANNEL
 mapfile -t manifest < CHANNEL
 pattern='^[0-9a-f]{64} \*(fleet-[a-z][a-z0-9.-]*)_(v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4})_(amd64|arm64)\.raw$'
 [[ ${#manifest[@]} == 2 && ${manifest[0]} =~ $pattern ]]
@@ -33,11 +40,29 @@ component=${BASH_REMATCH[1]}
 payload=${manifest[0]:66}
 bootstrap=$component-updates.raw
 [[ ${manifest[1]:0:64} =~ ^[0-9a-f]{64}$ && ${manifest[1]:64} == " *$bootstrap" ]]
-cp -- "$source_dir/$payload" "$source_dir/$bootstrap" .
-sha256sum --strict --check CHANNEL
+for file in "$bootstrap" "$payload"; do
+    [[ $(stat -c %s "$source_dir/$file") -le 67108864 ]]
+    cp -- "$source_dir/$file" .
+done
+# Hash only the two validated basenames, never arbitrary manifest paths.
+[[ $(sha256sum -b "$payload" "$bootstrap") == "$(cat CHANNEL)" ]]
 if [[ $mode == --stage ]]; then
     mv -T "$work" /run/hydaelyn-channel
     exit 0
+fi
+if [[ $mode == --first-boot && -f $source_dir/trusted-pin ]]; then
+    digest=$(sha256sum < "$bootstrap")
+    [[ ${digest%% *} == "$(cat "$source_dir/trusted-pin")" ]]
+    # Mount only the authenticated bootstrap, outside the discovery tree.
+    mkdir trusted
+    unshare --mount --propagation private /usr/bin/bash -ec '
+        mount -t erofs -o loop,ro,nodev,nosuid,noexec "$1" trusted
+        key=trusted/etc/yeet/keys/$2.gpg
+        [[ -s $key && ! -L $key ]]
+        exec gpgv --keyring "$PWD/$key" CHANNEL.gpg CHANNEL
+    ' verify "$bootstrap" "$component"
+else
+    gpgv --keyring /usr/lib/hydaelyn/fleet-pubring.gpg CHANNEL.gpg CHANNEL
 fi
 if [[ $mode == --migrate ]]; then
     [[ -L /var/lib/confexts/fleet.raw ]]

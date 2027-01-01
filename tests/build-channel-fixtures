@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Use the same public key and trust root as the legacy enrollment fixture.
+# Use an operator key absent from the base image for the pinned path.
 set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp "$1" "$work/fleet.json"
 cp example/fleet/yeetfile.js "$work/"
-signer=$2
+gpg --batch --passphrase '' --quick-generate-key 'Independent fleet test' nistp384 sign 1d
+signer=$(gpg --batch --with-colons --list-keys 'Independent fleet test' | awk -F: '$1=="fpr" {print $10; exit}')
 origin=$3/channel
 common=$4
 (
@@ -31,3 +32,8 @@ scripts/build-fleet-channel "$common/channel/fleet-example/amd64/"*.raw \
     "$common/channel/$bootstrap" "$signer" "$work/bundle"
 mkfs.vfat -n HYDAELYN -C "$common/channel-offline.img" 8192
 mcopy -i "$common/channel-offline.img" "$work/bundle/"* ::
+
+# The same payload can also be enrolled with the built-in fleet signer.
+gpg --batch --yes --local-user "$2" --detach-sign --output "$work/bundle/CHANNEL.gpg" "$work/bundle/CHANNEL"
+mkfs.vfat -n HYDAELYN -C "$common/channel-builtin.img" 8192
+mcopy -i "$common/channel-builtin.img" "$work/bundle/"* ::
