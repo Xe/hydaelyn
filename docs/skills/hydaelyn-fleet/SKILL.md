@@ -5,14 +5,13 @@ description: Create, edit, or check Hydaelyn fleet JSON for SSH access, administ
 
 # Configure a Hydaelyn fleet
 
-Work from a Hydaelyn checkout. Read [the fleet guide](../../fleet/configuration.md)
-and inspect `scripts/build-fleet` and `scripts/fleet_input.py` for the current rules.
+Read [the policy guide](../../fleet/configuration.md).
+Use the [repository skill](../hydaelyn-fleet-repo/SKILL.md) to create a channel or configure its signer and CI.
 
-For a Yeet channel, follow [the custom fleet guide](../../fleet/custom-fleet.md).
-Use Yeet v0.16.0. Leave FLEET_DESTINATION unset for a local build.
-
-1. Identify the fleet name and configuration path. For a new fleet, default to
-   `dist/fleets/<fleet>/users.json`. Read any existing file before edits.
+1. Identify the active channel and read its recipe before editing.
+   Use `fleet.json` in the fleet repository for Yeet.
+   For the Xe homelab, edit [Xe/fleet](https://github.com/Xe/fleet).
+   Legacy fleets can use `dist/fleets/<fleet>/users.json` in a Hydaelyn checkout.
 2. Identify the account names, UIDs, administrator roles, and public key sources.
    Ask for missing access decisions. Never request private keys.
    Compare public key fingerprints with the supplied identities.
@@ -23,13 +22,14 @@ Use Yeet v0.16.0. Leave FLEET_DESTINATION unset for a local build.
 4. Keep at least one administrator with a usable key.
    Explain that administrators have passwordless root access.
    For routine key rotation, retain the old key until a fresh login succeeds with the new key.
-5. Run the [local check](../../fleet/configuration.md#check-the-configuration-locally)
-   with the actual file path. Review the field names separately.
-   The builder ignores unknown fields inside user records.
+5. Follow the [local checks](../../fleet/configuration.md#check-the-configuration-locally)
+   for the actual recipe. Unset both `PUBLISH` and `FLEET_DESTINATION` for local builds.
+   Check for unknown user fields separately. Inspect the generated administrator records.
 6. Report the file path, account and policy changes, and check result.
    Flag any K3s role or Tailscale enrollment steps.
    Distinguish local checks from a successful SSH login.
 
 For a configuration-only request, stop before signing, publication, or enrollment.
-For a requested release, follow [publishing](../../fleet/publishing.md) with the
-actual configuration path and fleet name. Use the Xe publisher only for the Xe fleet.
+For a requested release, follow [the channel workflow](../../fleet/publishing.md).
+Pushing to `main` on Xe/fleet publishes signed updates automatically.
+The old `scripts/publish-xe-fleet` command updates only the legacy channel.

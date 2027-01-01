@@ -6,7 +6,9 @@ description: Install bootstrap images and enable automatic component updates.
 
 # Stage Yeet updates
 
-[Build your own fleet confext](custom-fleet.md) covers the experimental Yeet workflow.
+For a new fleet, [build a fleet confext](custom-fleet.md).
+For a node with `fleet.raw`, use [the migration command](enrollment.md#migrate-a-legacy-fleet).
+The manual bootstrap example below uses a separate component, `ingressd`.
 
 Hydaelyn ships a service and timer for each Yeet component. A successful run
 stages a verified image in `/var/lib/yeet/<component>` and updates `current`.
@@ -46,7 +48,7 @@ This covers links merged after systemd queued the initial boot jobs. For a
 standalone install, replacement or removal, run the refresh and service start
 above after changing the images in `/var/lib/confexts`. No writes to merged
 `/etc` are needed. Removing a bootstrap leaves in-flight jobs and staged files
-alone. Remove any legacy fleet timer links as part of the migration.
+alone. The fleet migration command stops the legacy updater.
 
 ## Check an update
 
@@ -64,10 +66,28 @@ empty bootstrap files fail the start. Check the journal for download or
 verification failures. The timer retries on its next firing. For slow channels,
 ship a fleet service drop-in overriding `TimeoutStartSec=30min`.
 
-By default, deploy and health-check the staged payload separately. The default transfer
+Without an activation drop-in, the service only stages the payload. The default transfer
 keeps two versions. Copy active and rollback images outside staging before
 attaching a portable service or activating an extension. Cleanup can break a
-symlink into staging. The update service never activates workloads or reboots.
+symlink into staging. An activation drop-in can install the image after the download.
+
+## Check a fleet confext
+
+With `FLEET_ACTIVATE=yes`, the example recipe adds an activation drop-in and a required component.
+Hydaelyn waits for the initial fleet before it starts SSH.
+For a manual update, replace `fleet-example` with your component.
+
+```sh
+run0 systemctl start yeet-sysupdate@fleet-example.service
+systemd-confext status
+systemctl is-active yeet-sysupdate@fleet-example.timer
+run0 readlink -e /var/lib/confexts/fleet-example.raw
+```
+
+The merged list must include `fleet-example` and `fleet-example-updates`.
+The active image lives under `/var/lib/hydaelyn/confexts/fleet-example/images/`.
+The staging link `current` can point to a newer download that failed activation.
+Keep the console open until a new SSH login succeeds.
 
 ## Activate a system extension after staging
 

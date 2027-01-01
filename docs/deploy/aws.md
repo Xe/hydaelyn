@@ -12,11 +12,14 @@ IMDSv2 and enrolls the instance in your fleet.
 
 ## Prepare the disk and user data
 
-Use an x86-64 image with EC2 support in `hydaelyn-provision`.
+Use an x86-64 Hydaelyn image with Yeet confext activation support.
+[Publish your own fleet](../fleet/custom-fleet.md) with `FLEET_ACTIVATE=yes`.
+Include your SSH public key in an administrator account.
+Fleet administrators have passwordless root access.
+Allow outbound HTTPS to the bootstrap and the signed update channel.
 
-Publish a signed fleet bundle at an HTTPS URL that the instance can reach.
-Make sure that the base image trusts the fleet signing key.
-[Publish a fleet bundle](../fleet/enrollment.md#enroll-with-a-nocloud-drive)
+The [pinned bootstrap](../fleet/enrollment.md#enroll-with-a-pinned-bootstrap) supplies the public key for fleet updates.
+For an older fleet that uses `fleet_url`, see [legacy enrollment](../fleet/enrollment.md#enroll-with-a-nocloud-drive).
 
 Replace the version and path with the values for your image. The example
 uses the path of a local build from the root of the checkout.
@@ -30,15 +33,18 @@ qemu-img convert -f qcow2 -O raw "$qcow2" "$raw"
 qemu-img info "$raw"
 ```
 
-Save this file as `aws-user-data.yaml`. Replace the hostname and fleet URL.
-The fleet bundle supplies the login accounts and SSH keys.
+Save this file as `aws-user-data.yaml`. Replace the hostname and URL.
+Use the SHA256 of your trusted local AMD64 bootstrap for `sha256`.
+Omit `fleet_url`.
 If you omit the hostname, Hydaelyn uses the EC2 private hostname.
 Existing snippets with `#cloud-config` on the first line also work.
 
 ```yaml
 version: 1
 hostname: hydaelyn-ec2-01
-fleet_url: https://fleet.example.com/fleets/example
+confexts:
+  - url: https://updates.example.org/stable/bootstrap/fleet-example/amd64/fleet-example-updates.raw
+    sha256: "REPLACE_WITH_64_HEX_DIGITS"
 ```
 
 ## Import the disk into EBS
@@ -97,7 +103,7 @@ aws ec2 wait image-available --image-ids "$ami_id"
 Choose an x86-64 instance type with UEFI support. This example uses
 `t3.small` in a public subnet with an internet gateway. Use a security group
 that permits inbound TCP 22 from your SSH client. Allow outbound HTTPS to
-the fleet feed and update server.
+the fleet and OS update servers.
 [AWS instance boot modes](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-type-boot-mode.html)
 
 ```sh
@@ -121,19 +127,25 @@ aws ec2 describe-instances --instance-ids "$instance_id" \
 
 ## Connect over SSH
 
-Replace `operator` with a username from your fleet. Replace `INSTANCE_IP`
+Replace `operator` with your fleet administrator name.
+Replace `fleet-example` with your component name. Replace `INSTANCE_IP`
 with the public IP from the command output. Use the private key for that
 fleet account.
 
 ```sh
 ssh operator@INSTANCE_IP
 run0 journalctl -b -u hydaelyn-provision.service
-run0 journalctl -b -u hydaelyn-fleet-update.service
+run0 journalctl -b -u hydaelyn-required.service -u yeet-sysupdate@fleet-example.service
+run0 systemd-confext status
+systemctl list-timers yeet-sysupdate@fleet-example.timer
 findmnt /var
 ```
 
-Check that the provisioning log reports EC2. If SSH fails, read the instance
-system log in EC2. If the kernel cannot find the boot disk, check that the
-unified kernel image includes the NVMe driver. If the provisioner cannot
-read user data, check that the instance settings enable the IPv4 metadata endpoint.
+Check the provisioning log for `Reading provisioning data from EC2.`
+and `Provisioning complete.`
+Check that `systemd-confext status` lists `fleet-example` and `fleet-example-updates`.
+
+If SSH fails, read the instance system log in EC2.
+If the kernel cannot find the boot disk, check that the unified kernel image includes the NVMe driver.
+If the provisioner cannot read user data, check that the instance enables the IPv4 metadata endpoint.
 [AWS instance console output](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-console.html)

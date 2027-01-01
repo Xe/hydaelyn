@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hydaelyn Fleet Repository"
+  short_description: "Build and sign a Yeet fleet with GitHub Actions"
+  default_prompt: "Use $hydaelyn-fleet-repo to create a Hydaelyn fleet repository and verify its signed bootstrap locally."

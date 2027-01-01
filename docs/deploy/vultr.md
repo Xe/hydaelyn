@@ -12,11 +12,14 @@ data and enrolls the instance in your fleet.
 
 ## Prepare the disk and user data
 
-Use an x86-64 image with Vultr support in `hydaelyn-provision`.
+Use an x86-64 Hydaelyn image with Yeet confext activation support.
+[Publish your own fleet](../fleet/custom-fleet.md) with `FLEET_ACTIVATE=yes`.
+Include your SSH public key in an administrator account.
+Fleet administrators have passwordless root access.
+Allow outbound HTTPS to the bootstrap and the signed update channel.
 
-Publish a signed fleet bundle at an HTTPS URL that the instance can reach.
-Make sure that the base image trusts the fleet signing key.
-[Publish a fleet bundle](../fleet/enrollment.md#enroll-with-a-nocloud-drive)
+The [pinned bootstrap](../fleet/enrollment.md#enroll-with-a-pinned-bootstrap) supplies the public key for fleet updates.
+For an older fleet that uses `fleet_url`, see [legacy enrollment](../fleet/enrollment.md#enroll-with-a-nocloud-drive).
 
 For a published development image, download the release metadata once.
 Use its URLs to get the matching disk and checksum file.
@@ -46,15 +49,18 @@ qemu-img convert -f qcow2 -O raw "$qcow2" "$raw"
 qemu-img info "$raw"
 ```
 
-Save this file as `vultr-user-data.yaml`. Replace the hostname and fleet URL.
-The fleet bundle supplies the login accounts and SSH keys.
+Save this file as `vultr-user-data.yaml`. Replace the hostname and URL.
+Use the SHA256 of your trusted local AMD64 bootstrap for `sha256`.
+Omit `fleet_url`.
 If you omit the hostname, Hydaelyn uses the hostname from Vultr metadata.
 Existing snippets with `#cloud-config` on the first line also work.
 
 ```yaml
 version: 1
 hostname: hydaelyn-vultr-01
-fleet_url: https://fleet.example.com/fleets/example
+confexts:
+  - url: https://updates.example.org/stable/bootstrap/fleet-example/amd64/fleet-example-updates.raw
+    sha256: "REPLACE_WITH_64_HEX_DIGITS"
 ```
 
 ## Import a UEFI snapshot
@@ -98,8 +104,8 @@ vultr-cli regions availability yto
 vultr-cli plans list
 ```
 
-For example, release `v2026.12.08.1726` has a 20.6 GiB virtual disk.
-The Toronto plan `vc2-1c-1gb` has a 25 GB disk and fits that release.
+For example, a 25 GB disk fits a 20.6 GiB virtual disk.
+Compare the current capacity of `vc2-1c-1gb` with your image size.
 Allow for the full virtual size when you upload the raw disk to object storage.
 
 If you need a new firewall group, create one for this instance.
@@ -144,14 +150,17 @@ vultr-cli instance get "$instance_id"
 
 ## Connect over SSH
 
-Replace `operator` with a username from your fleet. Replace `INSTANCE_IP`
+Replace `operator` with your fleet administrator name.
+Replace `fleet-example` with your component name. Replace `INSTANCE_IP`
 with the public IP from the instance details. Use the private key for that
 fleet account.
 
 ```sh
 ssh operator@INSTANCE_IP
 run0 journalctl -b -u hydaelyn-provision.service
-run0 journalctl -b -u hydaelyn-fleet-update.service
+run0 journalctl -b -u hydaelyn-required.service -u yeet-sysupdate@fleet-example.service
+run0 systemd-confext status
+systemctl list-timers yeet-sysupdate@fleet-example.timer
 findmnt /var
 ```
 
@@ -160,7 +169,9 @@ Wait for power status `running` and server status `ok`.
 SSH can briefly refuse connections while the guest finishes its first boot.
 
 Check the provisioning log for `Reading provisioning data from Vultr.`
-and `Installed the fleet seed URL from Vultr.` If SSH fails, open the web
-console for the instance. If the firmware cannot find the boot disk, check
-that you imported the snapshot with `--uefi`. If the provisioner cannot
-read user data, check that the guest can reach `169.254.169.254`.
+and `Provisioning complete.`
+Check that `systemd-confext status` lists `fleet-example` and `fleet-example-updates`.
+
+If SSH fails, open the web console for the instance.
+If the firmware cannot find the boot disk, check that you imported the snapshot with `--uefi`.
+If the provisioner cannot read user data, check that the guest can reach `169.254.169.254`.
