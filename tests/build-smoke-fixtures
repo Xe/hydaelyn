@@ -130,7 +130,7 @@ build_fixture() {
         if scripts/build "$1" "$origin" "$work/trust.gpg" "$work/fleet.gpg" 2>&1 | tee "$work/build.log"; then
             return 0
         fi
-        if (( attempt == 3 )) || ! grep -Eq 'failed retrieving file .* from archive.archlinux.org .*Operation too slow' "$work/build.log"; then
+        if (( attempt == 3 )) || ! grep -Eq 'failed retrieving file .* from archive[.]archlinux[.]org .*(Operation too slow|Connection timed out)' "$work/build.log"; then
             return 1
         fi
         echo "Arch archive download stalled. Retrying $1." >&2
