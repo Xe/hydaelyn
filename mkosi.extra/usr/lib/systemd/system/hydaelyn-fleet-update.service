@@ -7,6 +7,10 @@ ConditionPathExists=/var/lib/hydaelyn/fleet-seed-url
 
 [Service]
 Type=oneshot
+StandardOutput=kmsg
+StandardError=inherit
+SyslogLevel=notice
+SyslogLevelPrefix=no
 RuntimeDirectory=hydaelyn-fleet-update
 TimeoutStartSec=60s
 ExecStart=/usr/libexec/hydaelyn-fleet-update

@@ -6,6 +6,10 @@ RequiresMountsFor=/var/lib/hydaelyn
 
 [Service]
 Type=oneshot
+StandardOutput=kmsg+console
+StandardError=inherit
+SyslogLevel=notice
+SyslogLevelPrefix=no
 RemainAfterExit=yes
 TimeoutStartSec=15min
 RuntimeDirectory=hydaelyn-provision

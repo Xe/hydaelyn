@@ -7,6 +7,10 @@ RequiresMountsFor=/var/lib/systemd
 
 [Service]
 Type=oneshot
+StandardOutput=kmsg
+StandardError=inherit
+SyslogLevel=notice
+SyslogLevelPrefix=no
 TimeoutStartSec=25min
 # Clear incomplete downloads while retaining both complete, bootable versions.
 ExecStartPre=/usr/lib/systemd/systemd-sysupdate vacuum
