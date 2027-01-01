@@ -141,6 +141,23 @@ fn verify(file: &Path, image: &Image) -> Result<()> {
 }
 
 pub fn install(config: &Config) -> Result<()> {
+    // Share the lock with legacy enrollment and Yeet activation.
+    let _lock = if config
+        .confexts
+        .as_ref()
+        .is_some_and(|images| !images.is_empty())
+    {
+        fs::create_dir_all("/var/lib/hydaelyn/fleet")?;
+        let lock = File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open("/var/lib/hydaelyn/fleet/lock")?;
+        lock.lock()?;
+        Some(lock)
+    } else {
+        None
+    };
     // PID 1 runs the refresh outside the provisioner's private mount namespace.
     install_once(config, Path::new("/var/lib"), download, |unit| {
         run_command("systemctl", &["reload-or-restart", unit])

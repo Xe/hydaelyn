@@ -1,0 +1,36 @@
+#!/usr/bin/bash
+# Run inside a private mount namespace. Check generated userdb names and UID/GID
+# links before the overlay can hide a record owned by a different provider.
+set -euo pipefail
+image=$1
+old=$2
+work=$(mktemp -d /run/confext-check.XXXXXXXX)
+mkdir "$work/new" "$work/old"
+cleanup() {
+    umount "$work/new" 2>/dev/null || :
+    umount "$work/old" 2>/dev/null || :
+    rmdir "$work"/{new,old} "$work"
+}
+trap cleanup EXIT
+mount -t erofs -o loop,ro,nodev,nosuid,noexec "$image" "$work/new"
+if [[ -n $old ]]; then
+    mount -t erofs -o loop,ro,nodev,nosuid,noexec "$old" "$work/old"
+fi
+for file in "$work/new/etc/userdb/"*.{user,group,user-privileged,group-privileged}; do
+    [[ -e $file || -L $file ]] || continue
+    record=${file##*/}
+    if [[ -e $work/old/etc/userdb/$record ]]; then continue; fi
+    if [[ -e /etc/userdb/$record || -L /etc/userdb/$record ]]; then
+        echo "Existing userdb record: $record" >&2
+        exit 1
+    fi
+    case $record in
+        *.user) db=passwd ;;
+        *.group) db=group ;;
+        *) continue ;;
+    esac
+    if getent "$db" "${record%.*}" >/dev/null; then
+        echo "Identity already exists: $record" >&2
+        exit 1
+    fi
+done

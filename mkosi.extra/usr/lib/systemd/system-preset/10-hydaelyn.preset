@@ -12,6 +12,8 @@ enable hydaelyn-yeet-timers.service
 enable hydaelyn-fleet-tailscale.service
 enable hydaelyn-fleet-update.timer
 enable hydaelyn-provision.service
+enable hydaelyn-required.service
+enable hydaelyn-confext-recover.service
 enable hydaelyn-sshd.service
 enable hydaelyn-k3s-on-boot.service
 enable hydaelyn-tailscale-on-boot.service

@@ -41,10 +41,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y erofs-utils
-          archive=yeet-0.16.0-linux-amd64.tar.gz
-          curl -fsSL --retry 3 "https://github.com/TecharoHQ/yeet/releases/download/v0.16.0/$archive" -o "$RUNNER_TEMP/$archive"
-          echo "01a44addbbd835e7cff57b8bd2174be368cc5308bd641cc99d58363b5762c129  $RUNNER_TEMP/$archive" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          tests/install-yeet "$RUNNER_TEMP"
           YEET="$RUNNER_TEMP/yeet-0.16.0-linux-amd64/bin/yeet" tests/fleet-yeet
 
   smoke-fixtures:
@@ -56,7 +53,9 @@ jobs:
         run: docker build -t hydaelyn-builder - < .github/hydaelyn-builder.Dockerfile
       - name: Build and sign smoke fixtures
         run: |
-          docker run --rm --privileged -v "$GITHUB_WORKSPACE:/src" -w /src \
+          tests/install-yeet "$RUNNER_TEMP"
+          docker run --rm --privileged -v "$RUNNER_TEMP/yeet-0.16.0-linux-amd64/bin/yeet:/usr/local/bin/yeet:ro" \
+            -v "$GITHUB_WORKSPACE:/src" -w /src \
             -e HYDAELYN_TEST_K3S=1 hydaelyn-builder bash -euo pipefail -c '
               tests/host
               tests/build-smoke-fixtures mkosi.work/smoke

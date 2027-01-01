@@ -1,0 +1,49 @@
+#!/usr/bin/bash
+# Authenticate a self-contained channel bundle before handing it to activation.
+set -euo pipefail
+[[ $EUID == 0 ]]
+mode=${1:-}
+source_dir=${2:-}
+if [[ $mode == --abort ]]; then
+    component=$(cat /var/lib/hydaelyn/fleet/channel)
+    [[ $component =~ ^fleet-[a-z][a-z0-9.-]*$ ]]
+    systemctl stop "yeet-sysupdate@$component.timer"
+    systemctl stop "yeet-sysupdate@$component.service"
+    /usr/lib/yeet/activate-confext "$component" --abort
+    systemctl start hydaelyn-yeet-timers.service hydaelyn-fleet-update.timer
+    exit 0
+fi
+if [[ $mode == --first-boot ]]; then
+    source_dir=/run/hydaelyn-channel
+    [[ -d $source_dir ]] || exit 0
+elif [[ $mode != --stage && $mode != --migrate ]]; then
+    echo "Usage: hydaelyn-fleet-channel --migrate BUNDLE-DIRECTORY" >&2
+    exit 2
+fi
+source_dir=$(realpath -e "$source_dir")
+work=$(mktemp -d /run/channel.XXXXXXXX)
+trap 'rm -rf "$work"' EXIT
+cp -- "$source_dir"/CHANNEL{,.gpg} "$work/"
+cd "$work"
+gpgv --keyring /usr/lib/hydaelyn/fleet-pubring.gpg CHANNEL.gpg CHANNEL
+mapfile -t manifest < CHANNEL
+pattern='^[0-9a-f]{64} \*(fleet-[a-z][a-z0-9.-]*)_(v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4})_(amd64|arm64)\.raw$'
+[[ ${#manifest[@]} == 2 && ${manifest[0]} =~ $pattern ]]
+component=${BASH_REMATCH[1]}
+payload=${manifest[0]:66}
+bootstrap=$component-updates.raw
+[[ ${manifest[1]:0:64} =~ ^[0-9a-f]{64}$ && ${manifest[1]:64} == " *$bootstrap" ]]
+cp -- "$source_dir/$payload" "$source_dir/$bootstrap" .
+sha256sum --strict --check CHANNEL
+if [[ $mode == --stage ]]; then
+    mv -T "$work" /run/hydaelyn-channel
+    exit 0
+fi
+if [[ $mode == --migrate ]]; then
+    [[ -L /var/lib/confexts/fleet.raw ]]
+    systemctl stop hydaelyn-fleet-update.timer
+    systemctl stop hydaelyn-fleet-update.service
+    trap 'rm -rf "$work"; systemctl start hydaelyn-fleet-update.timer' EXIT
+fi
+/usr/lib/yeet/activate-confext "$component" "$mode" "$work/$payload"
+trap 'rm -rf "$work"' EXIT

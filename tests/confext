@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export WORK=$work PATH=$work:$PATH
+stage=$work/var/lib/yeet/example
+link=$work/var/lib/confexts/example.raw
+state=$work/var/lib/hydaelyn/confexts/example
+mkdir -p "$stage"
+sed -e "s|/var/lib/|$work/var/lib/|g" \
+    -e "s|/etc/.systemd-confext/extensions|$work/merged|g" \
+    -e 's|/usr/libexec/hydaelyn-check-accounts|check-accounts|g' \
+    -e "s|/etc/systemd/|$work/etc/systemd/|g" \
+    -e "s|/etc/userdb/|$work/etc/userdb/|g" \
+    -e "s|/etc/tmpfiles.d/|$work/etc/tmpfiles.d/|g" \
+    mkosi.extra/usr/lib/yeet/activate-confext > "$work/activate"
+cat >"$work/systemd-confext" <<'MOCK'
+#!/usr/bin/env bash
+printf 'example\nfleet-lab\n' > "$WORK/merged"
+MOCK
+cat >"$work/check-accounts" <<'MOCK'
+#!/usr/bin/env bash
+[[ ! -e $WORK/fail ]]
+MOCK
+chmod +x "$work"/{systemd-confext,check-accounts}
+for cmd in systemctl unshare; do ln -s /usr/bin/true "$work/$cmd"; done
+printf '#!/bin/sh\necho x86_64\n' > "$work/uname"
+chmod +x "$work/uname"
+activate() { bash "$work/activate" example; }
+stage_version() {
+    local name=example_${1}_amd64.raw
+    echo "$1" > "$stage/$name"
+    ln -sfn "$name" "$stage/current"
+}
+stage_version 1.0.0
+activate
+activate
+echo changed > "$stage/current"
+if activate; then exit 1; fi
+stage_version 0.9.0
+if activate; then exit 1; fi
+stage_version 2.0.0
+touch "$work/fail"
+if activate; then exit 1; fi
+[[ $(cat "$link") == 1.0.0 ]]
+rm "$work/fail"
+activate
+stage_version 3.0.0
+activate
+rm "$stage/"*.raw
+[[ $(cat "$link") == 3.0.0 && $(cat "$state/previous") == 2.0.0 ]]
+touch "$state/pending"
+ln -sfn "$state/previous" "$link"
+bash "$work/activate" --recover
+[[ $(cat "$link") == 3.0.0 && ! -e $state/pending ]]
+
+# Cutover must restore both discovery links if validation fails.
+legacy=$work/var/lib/hydaelyn/fleet
+disc=$work/var/lib/confexts
+mkdir -p "$work/etc/systemd/system/yeet-required.target.requires" "$work/etc/userdb"
+touch "$work/etc/userdb/hydaelyn-admin.group"
+ln -s /usr/lib/systemd/system/yeet-ensure@.service "$work/etc/systemd/system/yeet-required.target.requires/yeet-ensure@fleet-lab.service"
+echo old > "$legacy/fleet_lab_v2026.01.01.0000.raw"
+ln -s "$legacy/fleet_lab_v2026.01.01.0000.raw" "$disc/fleet.raw"
+payload=$work/fleet-lab_v2026.01.02.0000_amd64.raw
+echo new > "$payload"
+echo bootstrap > "$work/fleet-lab-updates.raw"
+touch "$work/fail"
+if bash "$work/activate" fleet-lab --migrate "$payload"; then exit 1; fi
+[[ $(cat "$disc/fleet.raw") == old && ! -e $legacy/channel ]]
+rm "$work/fail"
+bash "$work/activate" fleet-lab --migrate "$payload"
+[[ $(cat "$disc/fleet-lab.raw") == new && ! -L $disc/fleet.raw ]]
+bash "$work/activate" fleet-lab --abort
+[[ $(cat "$disc/fleet.raw") == old && ! -e $legacy/channel && ! -e $disc/fleet-lab-updates.raw ]]

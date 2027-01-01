@@ -1,0 +1,14 @@
+[Unit]
+Description=Recover interrupted configuration updates
+DefaultDependencies=no
+RequiresMountsFor=/var/lib
+After=local-fs.target
+Before=systemd-confext.service hydaelyn-enroll.service
+ConditionPathExistsGlob=/var/lib/hydaelyn/confexts/*/pending
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/yeet/activate-confext --recover
+
+[Install]
+RequiredBy=systemd-confext.service

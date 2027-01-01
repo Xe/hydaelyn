@@ -1,0 +1,9 @@
+[Unit]
+Description=Ensure Yeet component %i is active
+After=hydaelyn-provision.service systemd-confext.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=5min
+ExecStart=/usr/lib/yeet/ensure %i

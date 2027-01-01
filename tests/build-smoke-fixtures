@@ -171,6 +171,7 @@ PYTHON
     rm "$common/$identity.pub"
 }
 make_bundle v2026.01.01.0000 admin "$common/fleet/initial"
+tests/build-channel-fixtures "$work/users.json" "$fleet_signer" "$origin" "$common"
 make_bundle v2026.01.01.0023 rotated "$common/fleet/rotated"
 if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
     python3 - "$work/users.json" <<'PYTHON' > "$work/tailscale-policy.json"

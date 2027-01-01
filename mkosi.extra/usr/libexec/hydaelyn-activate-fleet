@@ -18,6 +18,7 @@ active=$discovery/fleet.raw
 install -d -m 0755 "$discovery" "$store"
 exec 9>"$store/lock"
 flock 9
+[[ ! -e $store/channel ]] || { echo "Legacy enrollment disabled after channel migration" >&2; exit 1; }
 
 previous=''
 if [[ -L $active ]]; then

@@ -6,6 +6,8 @@ description: Stage a base OS update or recover from a failed update.
 
 # Update and recover
 
+[Build your own fleet confext](fleet/custom-fleet.md) covers the experimental Yeet workflow.
+
 The system stages a base update each day. To stage an update immediately,
 run `systemctl start hydaelyn-update.service`. Reboot to use the
 candidate. systemd-boot selects the previous working entry after three
@@ -23,3 +25,13 @@ fleet, so a base rollback preserves the current fleet policy.
 Hydaelyn boots with kernel integrity lockdown. It disables debugfs, kexec,
 and console SysRq. Use a normal reboot for updates and recovery.
 The stock kernel still exposes `/proc/sysrq-trigger` to privileged processes.
+
+## Abort an experimental fleet cutover
+
+From a recovery console, check the saved legacy policy before restoring it.
+If it grants access to revoked credentials, publish a higher corrected
+version instead. Before the first subsequent channel update,
+`run0 hydaelyn-fleet-channel --abort` restores the saved legacy image,
+removes the channel bootstrap and restarts the legacy update timer.
+Check a separate SSH session and inspect the timer before leaving the console.
+The command refuses to undo later channel updates.
