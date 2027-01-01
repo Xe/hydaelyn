@@ -258,6 +258,7 @@ mount_check() {
 boot 1
 wait_for_ssh 1 "$admin"
 check_seed_enrollment 1 "$admin"
+grep -aFq 'hydaelyn-provision: Provisioning complete.' "$work/serial.1"
 check_privileges 1 "$admin"
 if "$check_rollback"; then
     provisioning_hashes() {

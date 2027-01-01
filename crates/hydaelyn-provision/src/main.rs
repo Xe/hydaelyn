@@ -24,16 +24,64 @@ struct Medium {
 }
 
 fn main() -> ExitCode {
-    match provision() {
-        Ok(()) => ExitCode::SUCCESS,
+    report(
+        provision(),
+        Path::new("/dev/kmsg"),
+        Path::new("/dev/console"),
+    )
+}
+
+#[derive(Debug)]
+enum Outcome {
+    Applied,
+    NoData,
+}
+
+fn report(result: Result<Outcome>, kernel: &Path, console: &Path) -> ExitCode {
+    let (priority, message, code) = match result {
+        Ok(Outcome::Applied) => (6, "Provisioning complete.", ExitCode::SUCCESS),
+        Ok(Outcome::NoData) => (6, "No provisioning data found.", ExitCode::SUCCESS),
         Err(error) => {
             eprintln!("Provisioning failed: {error}");
-            ExitCode::FAILURE
+            (
+                3,
+                "Provisioning failed. See journal for details.",
+                ExitCode::FAILURE,
+            )
         }
+    };
+    let line = format!("hydaelyn-provision: {message}\n");
+    for (path, text) in [(kernel, format!("<{priority}>{line}")), (console, line)] {
+        if let Ok(mut device) = OpenOptions::new().write(true).open(path) {
+            let _ = device.write_all(text.as_bytes());
+        }
+    }
+    code
+}
+
+#[test]
+fn status_is_best_effort_and_omits_error_details() {
+    let kernel = tempfile::NamedTempFile::new().unwrap();
+    let console = tempfile::NamedTempFile::new().unwrap();
+    assert_eq!(
+        report(Err("secret".into()), kernel.path(), console.path()),
+        ExitCode::FAILURE
+    );
+    let line = "hydaelyn-provision: Provisioning failed. See journal for details.\n";
+    assert_eq!(
+        fs::read_to_string(kernel.path()).unwrap(),
+        format!("<3>{line}")
+    );
+    assert_eq!(fs::read_to_string(console.path()).unwrap(), line);
+    for outcome in [Outcome::NoData, Outcome::Applied] {
+        assert_eq!(
+            report(Ok(outcome), Path::new("/"), Path::new("/")),
+            ExitCode::SUCCESS
+        );
     }
 }
 
-fn provision() -> Result<()> {
+fn provision() -> Result<Outcome> {
     let cmdline = fs::read_to_string("/proc/cmdline")?;
     let (config, source) = if let Some(medium) = discover_medium()? {
         (read_medium(&medium)?, "CIDATA")
@@ -42,7 +90,7 @@ fn provision() -> Result<()> {
         (cloud::fetch(provider)?, provider.name())
     } else {
         println!("No CIDATA seed or supported cloud platform found.");
-        (seed::Config::default(), "no seed")
+        return Ok(Outcome::NoData);
     };
 
     extensions::install(&config)?;
@@ -62,7 +110,7 @@ fn provision() -> Result<()> {
             println!("Installed the fleet seed URL from {source}.");
         }
     }
-    Ok(())
+    Ok(Outcome::Applied)
 }
 
 fn read_medium(medium: &Medium) -> Result<seed::Config> {
