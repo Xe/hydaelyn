@@ -1,9 +1,16 @@
 #!/usr/bin/bash
 set -euo pipefail
 
+[[ ! -f /var/lib/hydaelyn/fleet/channel ]] || exit 0
 [[ ! -L /var/lib/confexts/fleet.raw ]] || exit 0
 udevadm wait --timeout=15 /dev/disk/by-label/HYDAELYN || exit 0
 medium=$(mktemp -d /run/hydaelyn-enroll.XXXXXXXX)
 trap 'umount "$medium"; rmdir "$medium"' EXIT
 mount -t vfat -o ro,nosuid,nodev,noexec /dev/disk/by-label/HYDAELYN "$medium"
+if [[ -f $medium/CHANNEL ]]; then
+    touch /run/hydaelyn-channel-failed
+    hydaelyn-fleet-channel --stage "$medium"
+    rm /run/hydaelyn-channel-failed
+    exit 0
+fi
 hydaelyn-enroll "$medium" --offline

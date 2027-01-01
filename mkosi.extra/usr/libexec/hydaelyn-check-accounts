@@ -1,0 +1,20 @@
+#!/usr/bin/bash
+set -euo pipefail
+# Validate the merged view, including external group memberships.
+if [[ ! -f /etc/userdb/hydaelyn-admin.group && ! -e /var/lib/hydaelyn/admin-required ]]; then
+    exit 0
+fi
+/usr/libexec/hydaelyn-ssh-key
+sshd -t
+for membership in /etc/userdb/*:hydaelyn-admin.membership; do
+    [[ -f $membership ]] || continue
+    name=${membership##*/}
+    name=${name%:*}
+    if id -nG "$name" | tr ' ' '\n' | grep -Fxq hydaelyn-admin &&
+        /usr/libexec/hydaelyn-ssh-authorized-keys "$name" | ssh-keygen -lf /dev/stdin >/dev/null; then
+        touch /var/lib/hydaelyn/admin-required
+        exit 0
+    fi
+done
+echo "No accessible Hydaelyn administrator" >&2
+exit 1

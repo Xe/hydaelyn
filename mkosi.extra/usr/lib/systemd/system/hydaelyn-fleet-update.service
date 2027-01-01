@@ -1,4 +1,6 @@
 [Unit]
+ConditionPathExists=!/var/lib/hydaelyn/fleet/channel
+ConditionPathExists=!/run/hydaelyn-channel
 Description=Fetch and apply a signed Hydaelyn fleet configuration
 Wants=network-online.target
 After=network-online.target hydaelyn-provision.service systemd-confext.service systemd-tmpfiles-setup.service

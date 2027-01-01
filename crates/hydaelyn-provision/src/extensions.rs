@@ -140,7 +140,50 @@ fn verify(file: &Path, image: &Image) -> Result<()> {
     Ok(())
 }
 
+// The enrollment unit stages bytes from the FAT volume. Only trusted seed
+// data may pin them. Leave installation to the channel transaction so the
+// bootstrap and its signed initial policy become visible together.
+pub fn select_offline_bootstrap(config: &mut Config, stage: &Path) -> Result<()> {
+    let Some(images) = config.confexts.as_mut() else {
+        return Ok(());
+    };
+    if !stage.is_dir() {
+        return Ok(());
+    }
+    let Some(index) = images.iter().position(|image| {
+        let name = image.filename();
+        name.starts_with("fleet-") && name.ends_with("-updates.raw") && stage.join(name).is_file()
+    }) else {
+        return Ok(());
+    };
+    let image = &images[index];
+    let digest = image
+        .digest()
+        .ok_or("Offline bootstrap requires a SHA-256 pin.")?;
+    verify(&stage.join(image.filename()), image)?;
+    fs::write(stage.join("trusted-pin"), digest.to_ascii_lowercase())?;
+    images.remove(index);
+    Ok(())
+}
+
 pub fn install(config: &Config) -> Result<()> {
+    // Share the lock with legacy enrollment and Yeet activation.
+    let _lock = if config
+        .confexts
+        .as_ref()
+        .is_some_and(|images| !images.is_empty())
+    {
+        fs::create_dir_all("/var/lib/hydaelyn/fleet")?;
+        let lock = File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open("/var/lib/hydaelyn/fleet/lock")?;
+        lock.lock()?;
+        Some(lock)
+    } else {
+        None
+    };
     // PID 1 runs the refresh outside the provisioner's private mount namespace.
     install_once(config, Path::new("/var/lib"), download, |unit| {
         run_command("systemctl", &["reload-or-restart", unit])
@@ -234,6 +277,35 @@ sysexts:
     name: tools
     sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 ";
+
+    #[test]
+    fn offline_bootstrap_requires_an_independent_pin() -> Result<()> {
+        let stage = tempfile::tempdir()?;
+        let url = "https://example.org/fleet-lab-updates.raw";
+        let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let mut config = seed::resolve(
+            &format!(
+                "version: 1\nconfexts:\n  - url: {url}\n    sha256: {digest}\n  - https://example.org/other.raw"
+            ),
+            "",
+            "",
+        )?;
+        select_offline_bootstrap(&mut config, stage.path())?;
+        assert_eq!(config.confexts.as_ref().unwrap().len(), 2);
+        let file = stage.path().join("fleet-lab-updates.raw");
+        fs::write(&file, "tampered")?;
+        assert!(select_offline_bootstrap(&mut config, stage.path()).is_err());
+        let mut unpinned =
+            seed::resolve_cloud(&format!("#cloud-config\nconfexts: [{url}]"), || Ok(None))?;
+        assert!(select_offline_bootstrap(&mut unpinned, stage.path()).is_err());
+        let pin = stage.path().join("trusted-pin");
+        assert!(!pin.exists());
+        fs::write(file, "abc")?;
+        select_offline_bootstrap(&mut config, stage.path())?;
+        assert_eq!(fs::read_to_string(pin)?, digest);
+        assert_eq!(config.confexts.unwrap()[0].filename(), "other.raw");
+        Ok(())
+    }
 
     fn root() -> Result<tempfile::TempDir> {
         let dir = tempfile::tempdir()?;

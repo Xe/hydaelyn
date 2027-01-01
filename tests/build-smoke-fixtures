@@ -43,10 +43,15 @@ gpg --batch --export "$signer" > "$work/trust.gpg"
 gpg --batch --passphrase '' --quick-generate-key 'Hydaelyn fleet test' nistp384 sign 1d
 fleet_signer=$(gpg --batch --with-colons --list-keys 'Hydaelyn fleet test' | awk -F: '$1=="fpr" {print $10; exit}')
 gpg --batch --export "$fleet_signer" > "$work/fleet.gpg"
+# Use a separate CA and leaf so both rustls and systemd trust the server.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 1 \
-    -subj '/CN=Hydaelyn VM test' -addext 'subjectAltName=IP:10.0.2.2' \
-    -keyout "$common/tls.key" -out "$common/tls.crt"
-cp "$common/tls.crt" "$trust/smoke.crt"
+    -subj '/CN=Hydaelyn VM test CA' -addext 'basicConstraints=critical,CA:TRUE' \
+    -keyout "$work/ca.key" -out "$trust/smoke.crt"
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes \
+    -subj '/CN=Hydaelyn VM test' -keyout "$common/tls.key" -out "$work/tls.csr"
+openssl x509 -req -in "$work/tls.csr" -days 1 -CA "$trust/smoke.crt" -CAkey "$work/ca.key" \
+    -extfile <(printf '%s\n' 'basicConstraints=CA:FALSE' 'subjectAltName=IP:10.0.2.2' 'extendedKeyUsage=serverAuth') \
+    -out "$common/tls.crt"
 
 for node in 1 2; do
     network_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/network"
@@ -70,6 +75,14 @@ done
 # Measure the base image before any configuration or system extension is active.
 unit_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/system"
 mkdir -p "$unit_dir/multi-user.target.wants"
+# SSH is deliberately unavailable if required enrollment fails. Keep the
+# activation error visible on the disposable guest's serial console.
+mkdir -p "$unit_dir/yeet-sysupdate@fleet-test.service.d"
+cat > "$unit_dir/yeet-sysupdate@fleet-test.service.d/console.conf" <<'UNIT'
+[Service]
+StandardOutput=journal+console
+StandardError=inherit
+UNIT
 cat > "$unit_dir/hydaelyn-idle-memory.service" <<'UNIT'
 [Unit]
 Description=Measure unconfigured Hydaelyn idle memory
@@ -117,7 +130,7 @@ build_fixture() {
         if scripts/build "$1" "$origin" "$work/trust.gpg" "$work/fleet.gpg" 2>&1 | tee "$work/build.log"; then
             return 0
         fi
-        if (( attempt == 3 )) || ! grep -Eq 'failed retrieving file .* from archive.archlinux.org .*Operation too slow' "$work/build.log"; then
+        if (( attempt == 3 )) || ! grep -Eq 'failed retrieving file .* from archive[.]archlinux[.]org .*(Operation too slow|Connection timed out)' "$work/build.log"; then
             return 1
         fi
         echo "Arch archive download stalled. Retrying $1." >&2
@@ -171,6 +184,7 @@ PYTHON
     rm "$common/$identity.pub"
 }
 make_bundle v2026.01.01.0000 admin "$common/fleet/initial"
+tests/build-channel-fixtures "$work/users.json" "$fleet_signer" "$origin" "$common"
 make_bundle v2026.01.01.0023 rotated "$common/fleet/rotated"
 if [[ ${HYDAELYN_TEST_K3S:-} == 1 ]]; then
     python3 - "$work/users.json" <<'PYTHON' > "$work/tailscale-policy.json"

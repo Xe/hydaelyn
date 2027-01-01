@@ -1,0 +1,73 @@
+#!/usr/bin/bash
+# Run inside a private mount namespace. Check generated userdb names and UID/GID
+# links before the overlay can hide a record owned by a different provider.
+set -euo pipefail
+image=$1
+old=$2
+component=$3
+bootstrap=$4
+work=$(mktemp -d /run/confext-check.XXXXXXXX)
+mkdir "$work/new" "$work/old" "$work/bootstrap"
+cleanup() {
+    umount "$work/new" 2>/dev/null || :
+    umount "$work/old" 2>/dev/null || :
+    umount "$work/bootstrap" 2>/dev/null || :
+    rmdir "$work"/{new,old,bootstrap} "$work"
+}
+trap cleanup EXIT
+mount -t erofs -o loop,ro,nodev,nosuid,noexec "$image" "$work/new"
+if [[ -n $old ]]; then
+    mount -t erofs -o loop,ro,nodev,nosuid,noexec "$old" "$work/old"
+fi
+
+# Check the Yeet fleet contract before replacing the legacy discovery link.
+# The live account check still verifies NSS, sshd and the actual public keys.
+check_release() {
+    local release=$1/etc/extension-release.d/extension-release.$2
+    grep -Fxq ID=hydaelyn "$release"
+    grep -Fxq CONFEXT_LEVEL=1 "$release"
+    grep -Fxq CONFEXT_SCOPE=system "$release"
+}
+if [[ -n $bootstrap ]]; then
+    mount -t erofs -o loop,ro,nodev,nosuid,noexec "$bootstrap" "$work/bootstrap"
+    check_release "$work/new" "$component"
+    check_release "$work/bootstrap" "$component-updates"
+    units=$work/bootstrap/etc/systemd/system
+    [[ $(readlink "$units/yeet-required.target.requires/yeet-ensure@$component.service") == /usr/lib/systemd/system/yeet-ensure@.service ]]
+    [[ $(readlink "$units/timers.target.wants/yeet-sysupdate@$component.timer") == /usr/lib/systemd/system/yeet-sysupdate@.timer ]]
+    grep -Fxq 'ExecStartPost=/usr/lib/yeet/activate-confext %i' "$units/yeet-sysupdate@$component.service.d/activation.conf"
+
+    records=$work/new/etc/userdb
+    [[ -s $records/hydaelyn-admin.group ]]
+    admin=''
+    for membership in "$records"/*:hydaelyn-admin.membership; do
+        [[ -f $membership ]] || continue
+        user=${membership%:*}
+        if [[ -s $user.user && -s $user.user-privileged ]]; then
+            admin=${user##*/}
+            break
+        fi
+    done
+    if [[ -z $admin ]]; then
+        echo "Fleet has no Hydaelyn administrator with a privileged user record" >&2
+        exit 1
+    fi
+fi
+for file in "$work/new/etc/userdb/"*.{user,group,user-privileged,group-privileged}; do
+    [[ -e $file || -L $file ]] || continue
+    record=${file##*/}
+    if [[ -e $work/old/etc/userdb/$record ]]; then continue; fi
+    if [[ -e /etc/userdb/$record || -L /etc/userdb/$record ]]; then
+        echo "Existing userdb record: $record" >&2
+        exit 1
+    fi
+    case $record in
+        *.user) db=passwd ;;
+        *.group) db=group ;;
+        *) continue ;;
+    esac
+    if getent "$db" "${record%.*}" >/dev/null; then
+        echo "Identity already exists: $record" >&2
+        exit 1
+    fi
+done

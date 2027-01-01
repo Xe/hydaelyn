@@ -1,0 +1,31 @@
+#!/usr/bin/bash
+set -euo pipefail
+component=$1
+[[ $component =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,230}$ ]]
+# An older OS may have merged the bootstrap before it could migrate.
+# Keep console and SSH access to the active legacy fleet until cutover.
+legacy=/var/lib/hydaelyn/fleet
+if [[ $component == fleet-* && -L /var/lib/confexts/fleet.raw &&
+      ! -e $legacy/channel && ! -L /var/lib/hydaelyn/confexts/$component/committed &&
+      ! -e /var/lib/confexts/$component.raw &&
+      $(readlink -e /var/lib/confexts/fleet.raw) == "$legacy/fleet_${component#fleet-}_v"*.raw ]] &&
+    grep -Fxq fleet /etc/.systemd-confext/confexts &&
+    grep -Fxq "$component-updates" /etc/.systemd-confext/confexts; then
+    echo "Keeping the active legacy fleet. Run hydaelyn-fleet migrate to switch to $component."
+    exit 0
+fi
+ready() {
+    if [[ -e /var/lib/hydaelyn/confexts/$component/committed ]]; then
+        [[ /var/lib/confexts/$component.raw -ef /var/lib/hydaelyn/confexts/$component/committed ]] &&
+            grep -Fxq -- "$component" /etc/.systemd-confext/confexts
+    else
+        [[ -f /var/lib/extensions/$component.raw ]] &&
+            grep -Fxq -- "$component" /usr/.systemd-sysext/extensions
+    fi
+}
+if ! ready; then
+    trap 'systemctl --no-block stop "yeet-sysupdate@$component.service"; exit 1' TERM
+    systemctl start "yeet-sysupdate@$component.service" &
+    wait "$!"
+    ready
+fi

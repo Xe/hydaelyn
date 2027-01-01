@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+archive=yeet-0.16.0-linux-amd64.tar.gz
+curl -fsSL --retry 3 "https://github.com/TecharoHQ/yeet/releases/download/v0.16.0/$archive" -o "$1/$archive"
+echo "01a44addbbd835e7cff57b8bd2174be368cc5308bd641cc99d58363b5762c129  $1/$archive" | sha256sum -c -
+tar -xzf "$1/$archive" -C "$1"

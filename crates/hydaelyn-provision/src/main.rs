@@ -35,7 +35,7 @@ fn main() -> ExitCode {
 
 fn provision() -> Result<()> {
     let cmdline = fs::read_to_string("/proc/cmdline")?;
-    let (config, source) = if let Some(medium) = discover_medium()? {
+    let (mut config, source) = if let Some(medium) = discover_medium()? {
         (read_medium(&medium)?, "CIDATA")
     } else if let Some(provider) = cloud::detect() {
         println!("Reading provisioning data from {}.", provider.name());
@@ -45,6 +45,7 @@ fn provision() -> Result<()> {
         return Ok(());
     };
 
+    extensions::select_offline_bootstrap(&mut config, Path::new("/run/hydaelyn-channel"))?;
     extensions::install(&config)?;
     if let Some(hostname) = config.hostname
         && !kernel_sets_hostname(&cmdline)
