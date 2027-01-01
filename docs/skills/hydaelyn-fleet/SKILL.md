@@ -8,6 +8,9 @@ description: Create, edit, or check Hydaelyn fleet JSON for SSH access, administ
 Work from a Hydaelyn checkout. Read [the fleet guide](../../fleet/configuration.md)
 and inspect `scripts/build-fleet` and `scripts/fleet_input.py` for the current rules.
 
+For a Yeet channel, follow [the custom fleet guide](../../fleet/custom-fleet.md).
+Use Yeet v0.16.0. Leave FLEET_DESTINATION unset for a local build.
+
 1. Identify the fleet name and configuration path. For a new fleet, default to
    `dist/fleets/<fleet>/users.json`. Read any existing file before edits.
 2. Identify the account names, UIDs, administrator roles, and public key sources.

@@ -33,6 +33,20 @@ env:
   PUBLISH_PREFIX: ${{ vars.HYDAELYN_PUBLISH_PREFIX || 'img/devel' }}
 
 jobs:
+  fleet-example:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test signed fleet images with Yeet v0.16.0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y erofs-utils
+          archive=yeet-0.16.0-linux-amd64.tar.gz
+          curl -fsSL --retry 3 "https://github.com/TecharoHQ/yeet/releases/download/v0.16.0/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "01a44addbbd835e7cff57b8bd2174be368cc5308bd641cc99d58363b5762c129  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          YEET="$RUNNER_TEMP/yeet-0.16.0-linux-amd64/bin/yeet" tests/fleet-yeet
+
   smoke-fixtures:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -191,7 +205,7 @@ jobs:
 
   publish:
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    needs: [build-release, smoke]
+    needs: [build-release, smoke, fleet-example]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release

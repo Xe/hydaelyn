@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Bind one initial payload and its bootstrap to the host's fleet trust root.
+set -euo pipefail
+if (( $# != 4 )); then
+    echo "Usage: scripts/build-fleet-channel PAYLOAD BOOTSTRAP SIGNING_FINGERPRINT NEW_DIRECTORY" >&2
+    exit 2
+fi
+payload=${1##*/}
+bootstrap=${2##*/}
+[[ $payload =~ ^(fleet-[a-z][a-z0-9.-]*)_v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4}_(amd64|arm64)\.raw$ ]]
+[[ $bootstrap == "${BASH_REMATCH[1]}-updates.raw" ]]
+mkdir "$4"
+cp -- "$1" "$2" "$4/"
+cd "$4"
+sha256sum -b "$payload" "$bootstrap" > CHANNEL
+gpg --local-user "$3" --detach-sign --output CHANNEL.gpg CHANNEL

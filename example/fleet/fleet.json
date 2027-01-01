@@ -1,0 +1,7 @@
+{
+  "users": [
+    {"name": "alice", "uid": 20000, "admin": true, "keys": ["REPLACE_WITH_SSH_PUBLIC_KEY"]}
+  ],
+  "automatic_reboots": false,
+  "extensions": []
+}

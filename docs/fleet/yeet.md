@@ -6,6 +6,8 @@ description: Install bootstrap images and enable automatic component updates.
 
 # Stage Yeet updates
 
+[Build your own fleet confext](custom-fleet.md) covers the experimental Yeet workflow.
+
 Hydaelyn ships a service and timer for each Yeet component. A successful run
 stages a verified image in `/var/lib/yeet/<component>` and updates `current`.
 Each trusted bootstrap enables its own timer independently of the OS update

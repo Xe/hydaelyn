@@ -5,10 +5,6 @@ const fname = confext.build({
   version: "1.0.0",
   goarch: "all",
 
-  build: (out) => {
-    $`mkdir -p ${out}/etc`;
-    $`cp -vrf ./ingressd-config/etc ${out}`;
-  },
+  extensionRelease: { id: "hydaelyn", level: "1", scope: "system" },
+  build: ({ out }) => file.merge("./ingressd-config/etc", `${out}/etc`),
 });
-// cachebuster 247daa2d-eb0a-4c9a-b261-e3069ccd43142
-

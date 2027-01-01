@@ -152,7 +152,7 @@ resource "terraform_data" "ingressd" {
 
   provisioner "local-exec" {
     command = <<-SH
-      (cd confexts && go run github.com/TecharoHQ/yeet/cmd/yeet@v0.14.0)
+      (cd confexts && go run github.com/TecharoHQ/yeet/cmd/yeet@v0.16.0)
       fsck.erofs ./confexts/var/ingressd-config_1.0.0_all_confext.raw
     SH
   }

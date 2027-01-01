@@ -6,6 +6,13 @@ description: Run host checks and VM smoke tests.
 
 # Local tests
 
+[Build your own fleet confext](fleet/custom-fleet.md) covers the experimental Yeet workflow.
+
+Run `YEET=/absolute/path/to/yeet tests/fleet-yeet` with the experimental
+Yeet APIs. This builds both architectures with temporary keys, checks
+signatures and compares the extracted policy with the Python builder.
+It does not publish artifacts.
+
 Run `tests/host` for checks that do not start a VM.
 Run `tests/release-smoke` for the base release tests.
 The local release tests run one 768 MiB VM at a time.
