@@ -1,3 +1,4 @@
+mod http;
 mod transfer;
 
 use std::env;
@@ -72,30 +73,6 @@ fn run(cmd: &mut Command) -> Result<()> {
     Ok(())
 }
 
-fn download(url: &str, dest: &Path) -> Result<()> {
-    run(Command::new("curl")
-        .args([
-            "--disable",
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--globoff",
-            "--proto",
-            "=https",
-            "--location",
-            "--retry",
-            "2",
-            "--max-time",
-            "240",
-            "--max-filesize",
-            &MAX_BYTES.to_string(),
-            "--output",
-        ])
-        .arg(dest)
-        .arg("--")
-        .arg(url))
-}
-
 fn verify(path: &Path, digest: &str) -> Result<()> {
     let file = File::open(path)?;
     if !(1..=MAX_BYTES).contains(&file.metadata()?.len()) {
@@ -144,7 +121,7 @@ fn fetch(image: &Path, component: &str, work: &Path) -> Result<PathBuf> {
 fn prepare(options: Migration, component: &str, work: &Path) -> Result<PathBuf> {
     let image = work.join(format!("{component}-updates.raw"));
     match options.source {
-        Source::Url(url) => download(&url, &image)?,
+        Source::Url(url) => http::Client::system()?.download(&url, &image)?,
         Source::File(path) => {
             let source = File::open(path)?;
             if !source.metadata()?.is_file() {

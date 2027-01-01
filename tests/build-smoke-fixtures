@@ -43,10 +43,15 @@ gpg --batch --export "$signer" > "$work/trust.gpg"
 gpg --batch --passphrase '' --quick-generate-key 'Hydaelyn fleet test' nistp384 sign 1d
 fleet_signer=$(gpg --batch --with-colons --list-keys 'Hydaelyn fleet test' | awk -F: '$1=="fpr" {print $10; exit}')
 gpg --batch --export "$fleet_signer" > "$work/fleet.gpg"
+# Use a separate CA and leaf so both rustls and systemd trust the server.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 1 \
-    -subj '/CN=Hydaelyn VM test' -addext 'subjectAltName=IP:10.0.2.2' \
-    -keyout "$common/tls.key" -out "$common/tls.crt"
-cp "$common/tls.crt" "$trust/smoke.crt"
+    -subj '/CN=Hydaelyn VM test CA' -addext 'basicConstraints=critical,CA:TRUE' \
+    -keyout "$work/ca.key" -out "$trust/smoke.crt"
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes \
+    -subj '/CN=Hydaelyn VM test' -keyout "$common/tls.key" -out "$work/tls.csr"
+openssl x509 -req -in "$work/tls.csr" -days 1 -CA "$trust/smoke.crt" -CAkey "$work/ca.key" \
+    -extfile <(printf '%s\n' 'basicConstraints=CA:FALSE' 'subjectAltName=IP:10.0.2.2' 'extendedKeyUsage=serverAuth') \
+    -out "$common/tls.crt"
 
 for node in 1 2; do
     network_dir="$HYDAELYN_EXTRA_TREE/usr/lib/systemd/network"

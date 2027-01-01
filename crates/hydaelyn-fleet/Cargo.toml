@@ -8,3 +8,4 @@ publish = false
 libc = "0.2"
 regex-lite = "0.1"
 tempfile = "3"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }

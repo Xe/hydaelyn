@@ -6,7 +6,7 @@ use std::process::Command;
 
 use regex_lite::Regex;
 
-use crate::{MAX_BYTES, Result, download, verify};
+use crate::{MAX_BYTES, Result, http::Client, verify};
 
 fn bootstrap_file(root: &Path, name: &str) -> Result<PathBuf> {
     let path = root.join(name);
@@ -77,10 +77,11 @@ pub fn fetch(root: &Path, component: &str, work: &Path) -> Result<PathBuf> {
     )?;
     let key = bootstrap_file(root, &format!("etc/yeet/keys/{component}.gpg"))?;
     let url = source(&fs::read_to_string(transfer)?, component, arch)?;
+    let client = Client::system()?;
     let manifest = work.join("SHA256SUMS");
     let signature = work.join("SHA256SUMS.gpg");
-    download(&format!("{url}/SHA256SUMS"), &manifest)?;
-    download(&format!("{url}/SHA256SUMS.gpg"), &signature)?;
+    client.download(&format!("{url}/SHA256SUMS"), &manifest)?;
+    client.download(&format!("{url}/SHA256SUMS.gpg"), &signature)?;
     if !Command::new("gpgv")
         .arg("--keyring")
         .arg(key)
@@ -107,7 +108,7 @@ pub fn fetch(root: &Path, component: &str, work: &Path) -> Result<PathBuf> {
         }
         fs::remove_file(&image)?;
     }
-    download(&format!("{url}/{name}"), &image)?;
+    client.download(&format!("{url}/{name}"), &image)?;
     verify(&image, digest)?;
     Ok(image)
 }
