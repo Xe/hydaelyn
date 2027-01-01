@@ -183,6 +183,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydaelyn-fleet"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "regex-lite",
+ "tempfile",
+]
+
+[[package]]
 name = "hydaelyn-grow-state"
 version = "0.1.0"
 dependencies = [

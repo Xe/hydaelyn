@@ -344,6 +344,73 @@ if "$check_enrollment" || "$check_k3s"; then
 fi
 
 if "$check_enrollment"; then
+    cp -r "$common/channel" "$work/www/"
+    bootstrap=channel/bootstrap/fleet-test/amd64/fleet-test-updates.raw
+    digest=$(sha256sum < "$common/$bootstrap")
+    url=https://10.0.2.2:$port/$bootstrap
+    installed=/var/lib/confexts/fleet-test-updates.raw
+    ssh_node 1 "$admin" "run0 --pipe --no-ask-password bash -s -- '$url' '${digest%% *}' '$installed'" <<'GUEST'
+set -euo pipefail
+systemctl start hydaelyn-fleet-update.timer
+hydaelyn-fleet status
+hydaelyn-fleet migrate --dry-run --url "$1" --sha256 "$2"
+[[ ! -e $3 && -L /var/lib/confexts/fleet.raw ]]
+systemctl is-active --quiet hydaelyn-fleet-update.timer
+
+# Reproduce an operator who installed the bootstrap by hand and downloaded
+# the payload on an OS that lacked the activation helper.
+curl -fsS "$1" -o "$3"
+systemd-confext refresh
+systemctl daemon-reload
+mkdir -p /var/lib/yeet/fleet-test
+SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/fleet-test.gpg \
+    /usr/lib/systemd/systemd-sysupdate --component=fleet-test update
+[[ -s /var/lib/yeet/fleet-test/current ]]
+if hydaelyn-fleet migrate --file "$3" --sha256 "$(printf '%064d' 0)"; then
+    echo "Migration accepted the wrong bootstrap pin." >&2
+    exit 1
+fi
+[[ -f $3 && -L /var/lib/confexts/fleet.raw && ! -e /var/lib/hydaelyn/fleet/channel ]]
+GUEST
+    # A cached payload and a manifest signed by the legacy key do not
+    # establish trust in the new channel.
+    signature=channel/fleet-test/amd64/SHA256SUMS.gpg
+    cp "$common/legacy-signature.gpg" "$work/www/$signature"
+    migrate="hydaelyn-fleet migrate --file $installed --sha256 ${digest%% *}"
+    if ssh_node 1 "$admin" "run0 --pipe --no-ask-password $migrate"; then
+        echo "Migration trusted the legacy signer over the pinned signer." >&2
+        exit 1
+    else
+        [[ $? != 255 ]] # A broken SSH connection is not a rejected signature.
+    fi
+    cp "$common/$signature" "$work/www/$signature"
+    # Leave only the signed manifest online. The payload must come from
+    # the already verified sysupdate download.
+    mv "$work/www/channel/fleet-test/amd64/"*.raw "$work/cached.raw"
+    ssh_node 1 "$admin" "run0 --pipe --no-ask-password $migrate"
+    cp "$common/channel/fleet-test/amd64/"*.raw "$work/www/channel/fleet-test/amd64/"
+    # Open a fresh session to prove the migrated admin can still log in.
+    ssh_node 1 "$admin" 'run0 --pipe --no-ask-password bash -s' <<'GUEST'
+set -euo pipefail
+hydaelyn-fleet status
+[[ $(cat /var/lib/hydaelyn/fleet/channel) == fleet-test ]]
+[[ ! -L /var/lib/confexts/fleet.raw && -L /var/lib/confexts/fleet-test.raw ]]
+grep -Fxq fleet-test /etc/.systemd-confext/confexts
+for attempt in {1..30}; do
+    if systemctl is-active --quiet yeet-sysupdate@fleet-test.timer; then break; fi
+    sleep 1
+done
+systemctl is-active --quiet yeet-sysupdate@fleet-test.timer
+if systemctl is-active --quiet hydaelyn-fleet-update.timer; then exit 1; fi
+hydaelyn-fleet rollback
+[[ $(readlink /var/lib/confexts/fleet.raw) == */fleet_test_v2026.01.01.0000.raw ]]
+[[ ! -e /var/lib/hydaelyn/fleet/channel && ! -e /var/lib/confexts/fleet-test.raw ]]
+[[ ! -e /var/lib/confexts/fleet-test-updates.raw ]]
+grep -Fxq fleet /etc/.systemd-confext/confexts
+systemctl is-active --quiet hydaelyn-fleet-update.timer
+systemctl stop hydaelyn-fleet-update.timer
+GUEST
+    check_seed_enrollment 1 "$admin"
     origin=$work/www/fleets/test
     cp "$common/fleet/rotated/"*.raw "$origin/"
     cp "$common/fleet/rotated/SHA256SUMS" "$origin/"
@@ -625,11 +692,10 @@ if "$check_enrollment"; then
 fi
 
 if "$check_enrollment"; then
-    cp -r "$common/channel" "$work/www/"
     boot 6 channel
     wait_for_ssh 6 "$admin"
-    ssh_node 6 "$admin" 'systemctl is-active --quiet yeet-ensure@fleet-example.service &&
-        test -L /var/lib/confexts/fleet-example.raw'
+    ssh_node 6 "$admin" 'systemctl is-active --quiet yeet-ensure@fleet-test.service &&
+        test -L /var/lib/confexts/fleet-test.raw'
     stop_guest 6 "$admin"
 
     # The cached payload and the offline disk must each work without a server.
@@ -640,7 +706,7 @@ if "$check_enrollment"; then
     boot 7 channel-offline
     wait_for_ssh 7 "$admin"
     ssh_node 7 "$admin" 'systemctl is-active --quiet hydaelyn-required.service &&
-        test -L /var/lib/confexts/fleet-example.raw'
+        test -L /var/lib/confexts/fleet-test.raw'
     stop_guest 7 "$admin"
     boot 8 channel-builtin
     wait_for_ssh 8 "$admin"

@@ -245,15 +245,66 @@ manifest for both images. A failed check stops activation. The OS key
 cannot override a failed signature check. Detach both disks after a
 successful SSH login. Future updates use the channel in the bootstrap.
 
-### Built-in fleet keys and migration
+### Migrate a legacy fleet
 
-Without an independent seed, sign the bundle with a key in the target
-OS fleet keyring. Explicit legacy migration also requires that key.
+Upgrade the OS first. Check that `hydaelyn-fleet --help` works.
+Keep a console open until you confirm a new SSH login.
+Use the same fleet name and a newer calendar version.
+For example, `fleet_lab_v2026.01.01.0000.raw` can migrate to `fleet-lab`.
 
-For a disposable legacy node, first check console access, both OS slots,
-the old image, seed and timer state. Compare the extracted user records.
-The new component must be `fleet-<old name>` with a higher version.
-Run `run0 hydaelyn-fleet-channel --migrate /path/to/bundle` from the console.
-Validation failure restores the legacy selection. Keep the saved image
-and confirm access before removing any recovery material. This path
-still needs VM testing before production use.
+Get the bootstrap URL for your architecture and its SHA256 from a trusted source.
+The pin authorizes the bootstrap's configuration and signing key.
+The new operator can use a different key from the OS fleet key.
+Do not install a new bootstrap in `/var/lib/confexts` by hand.
+The CLI checks it in a private mount before activation.
+
+Set `url` and `pin` to the trusted values. Run the checks first.
+
+```sh
+run0 hydaelyn-fleet status
+run0 hydaelyn-fleet migrate --dry-run --url "$url" --sha256 "$pin"
+```
+
+The dry run checks the signed manifest, image, version, account records and unit links.
+It leaves the active fleet and timers unchanged.
+Review the target version. Then run the migration.
+
+```sh
+run0 hydaelyn-fleet migrate --url "$url" --sha256 "$pin"
+run0 hydaelyn-fleet status
+```
+
+If you already installed the bootstrap, use its path instead.
+An installed bootstrap must match the pinned image.
+This command still needs the online signed manifest.
+It checks cached payloads against that manifest before reuse.
+
+```sh
+run0 hydaelyn-fleet migrate --file /var/lib/confexts/fleet-lab-updates.raw --sha256 "$pin"
+```
+
+For offline migration, supply the bundle directory from the previous section.
+
+```sh
+run0 hydaelyn-fleet migrate --bundle /mnt/bundle --sha256 "$pin"
+```
+
+Only omit `--sha256` for a bundle signed by a key in the OS fleet keyring.
+The CLI ignores pins inside the bundle.
+A failed pin or signature check stops migration before any timer changes.
+
+### Recover the legacy fleet
+
+If activation fails during cutover, Hydaelyn restores the legacy fleet.
+Recovery removes the adopted bootstrap from discovery.
+Keep a separate copy or use the trusted URL for another attempt.
+
+After migration, check SSH access from a new session.
+To restore the saved fleet and restart its updater, run the following command.
+
+```sh
+run0 hydaelyn-fleet rollback
+```
+
+Rollback is available only until the next distinct fleet version activates.
+This limit prevents rollback from restoring access that a later update revoked.

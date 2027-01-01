@@ -102,3 +102,12 @@ test ! -e activated
 rm "$pin"
 bash verify-channel --first-boot
 test -f activated
+
+# Migration takes the trusted pin from the CLI, never from the bundle.
+digest=$(sha256sum < bundle/fleet-example-updates.raw)
+if bash verify-channel --verify-bundle bundle "$work/bad" "$(printf '%064d' 0)"; then exit 1; fi
+test ! -e bad
+bash verify-channel --verify-bundle bundle "$work/good" "${digest%% *}"
+cmp good/CHANNEL bundle/CHANNEL
+bash verify-channel --verify-bundle hydaelyn-channel "$work/os-signed"
+cmp os-signed/CHANNEL hydaelyn-channel/CHANNEL

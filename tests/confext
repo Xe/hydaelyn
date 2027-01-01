@@ -16,7 +16,7 @@ sed -e "s|/var/lib/|$work/var/lib/|g" \
     mkosi.extra/usr/lib/yeet/activate-confext > "$work/activate"
 cat >"$work/systemd-confext" <<'MOCK'
 #!/usr/bin/env bash
-printf 'example\nfleet-lab\n' > "$WORK/etc/.systemd-confext/confexts"
+printf 'example\nfleet-lab\nfleet-lab-updates\n' > "$WORK/etc/.systemd-confext/confexts"
 MOCK
 cat >"$work/check-accounts" <<'MOCK'
 #!/usr/bin/env bash
@@ -64,6 +64,8 @@ bash "$work/activate" --recover
 legacy=$work/var/lib/hydaelyn/fleet
 disc=$work/var/lib/confexts
 mkdir -p "$work/etc/systemd/system/yeet-required.target.requires" "$work/etc/userdb"
+mkdir -p "$work/etc/systemd/system/timers.target.wants"
+ln -s /usr/lib/systemd/system/yeet-sysupdate@.timer "$work/etc/systemd/system/timers.target.wants/yeet-sysupdate@fleet-lab.timer"
 touch "$work/etc/userdb/hydaelyn-admin.group"
 ln -s /usr/lib/systemd/system/yeet-ensure@.service "$work/etc/systemd/system/yeet-required.target.requires/yeet-ensure@fleet-lab.service"
 echo old > "$legacy/fleet_lab_v2026.01.01.0000.raw"
@@ -71,11 +73,41 @@ ln -s "$legacy/fleet_lab_v2026.01.01.0000.raw" "$disc/fleet.raw"
 payload=$work/fleet-lab_v2026.01.02.0000_amd64.raw
 echo new > "$payload"
 echo bootstrap > "$work/fleet-lab-updates.raw"
+fleet_stage=$work/var/lib/yeet/fleet-lab
+fleet_state=$work/var/lib/hydaelyn/confexts/fleet-lab
+mkdir -p "$fleet_stage"
+cp "$payload" "$fleet_stage/"
+ln -s "${payload##*/}" "$fleet_stage/current"
+bootstrap=$disc/fleet-lab-updates.raw
+echo conflict > "$bootstrap"
+if bash "$work/activate" fleet-lab --migrate "$payload"; then exit 1; fi
+[[ $(cat "$bootstrap") == conflict ]]
+cp "$work/fleet-lab-updates.raw" "$bootstrap"
+if bash "$work/activate" fleet-lab; then exit 1; fi
+bash "$work/activate" fleet-lab --dry-run "$payload"
+[[ ! -e $fleet_state && ! -L $bootstrap && $(cat "$disc/fleet.raw") == old ]]
 touch "$work/fail"
 if bash "$work/activate" fleet-lab --migrate "$payload"; then exit 1; fi
 [[ $(cat "$disc/fleet.raw") == old && ! -e $legacy/channel ]]
 rm "$work/fail"
+cp "$work/fleet-lab-updates.raw" "$bootstrap"
 bash "$work/activate" fleet-lab --migrate "$payload"
-[[ $(cat "$disc/fleet-lab.raw") == new && ! -L $disc/fleet.raw ]]
+[[ $(cat "$disc/fleet-lab.raw") == new && ! -L $disc/fleet.raw && -L $bootstrap ]]
+# An interrupted update before the commit must not block rollback.
+ln -s "$(readlink "$fleet_state/committed")" "$fleet_state/previous"
+touch "$fleet_state/pending"
+if bash "$work/activate" fleet-lab --check-abort; then exit 1; fi
+[[ -e $fleet_state/pending ]]
+bash "$work/activate" --recover
+bash "$work/activate" fleet-lab --check-abort
 bash "$work/activate" fleet-lab --abort
 [[ $(cat "$disc/fleet.raw") == old && ! -e $legacy/channel && ! -e $disc/fleet-lab-updates.raw ]]
+
+# An update after migration closes the rollback window.
+bash "$work/activate" fleet-lab --migrate "$payload"
+echo next > "$fleet_stage/fleet-lab_v2026.01.03.0000_amd64.raw"
+ln -sfn fleet-lab_v2026.01.03.0000_amd64.raw "$fleet_stage/current"
+bash "$work/activate" fleet-lab
+if bash "$work/activate" fleet-lab --check-abort; then exit 1; fi
+if bash "$work/activate" fleet-lab --abort; then exit 1; fi
+[[ $(cat "$disc/fleet-lab.raw") == next && ! -L $disc/fleet.raw ]]

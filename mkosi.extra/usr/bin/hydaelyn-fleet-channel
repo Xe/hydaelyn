@@ -4,22 +4,17 @@ set -euo pipefail
 [[ $EUID == 0 ]]
 mode=${1:-}
 source_dir=${2:-}
-if [[ $mode == --abort ]]; then
-    component=$(cat /var/lib/hydaelyn/fleet/channel)
-    [[ $component =~ ^fleet-[a-z][a-z0-9.-]*$ ]]
-    systemctl stop "yeet-sysupdate@$component.timer"
-    systemctl stop "yeet-sysupdate@$component.service"
-    /usr/lib/yeet/activate-confext "$component" --abort
-    systemctl start hydaelyn-yeet-timers.service hydaelyn-fleet-update.timer
-    exit 0
-fi
+case $mode in
+    --abort) exec /usr/bin/hydaelyn-fleet rollback ;;
+    --migrate) exec /usr/bin/hydaelyn-fleet migrate --bundle "$source_dir" ;;
+esac
 if [[ $mode == --first-boot ]]; then
     source_dir=/run/hydaelyn-channel
     [[ ! -e /run/hydaelyn-channel-failed ]]
     [[ -d $source_dir ]] || exit 0
     # Never fall back to the OS signer after a failed seed or pin check.
     systemctl is-active --quiet hydaelyn-provision.service
-elif [[ $mode != --stage && $mode != --migrate ]]; then
+elif [[ $mode != --stage && $mode != --verify-bundle ]]; then
     echo "Usage: hydaelyn-fleet-channel --migrate BUNDLE-DIRECTORY" >&2
     exit 2
 fi
@@ -50,9 +45,16 @@ if [[ $mode == --stage ]]; then
     mv -T "$work" /run/hydaelyn-channel
     exit 0
 fi
+pin=''
 if [[ $mode == --first-boot && -f $source_dir/trusted-pin ]]; then
+    pin=$(cat "$source_dir/trusted-pin")
+    [[ $pin =~ ^[0-9a-f]{64}$ ]]
+elif [[ $mode == --verify-bundle ]]; then
+    pin=${4:-}
+fi
+if [[ -n $pin ]]; then
     digest=$(sha256sum < "$bootstrap")
-    [[ ${digest%% *} == "$(cat "$source_dir/trusted-pin")" ]]
+    [[ ${digest%% *} == "$pin" ]]
     # Mount only the authenticated bootstrap, outside the discovery tree.
     mkdir trusted
     unshare --mount --propagation private /usr/bin/bash -ec '
@@ -64,11 +66,8 @@ if [[ $mode == --first-boot && -f $source_dir/trusted-pin ]]; then
 else
     gpgv --keyring /usr/lib/hydaelyn/fleet-pubring.gpg CHANNEL.gpg CHANNEL
 fi
-if [[ $mode == --migrate ]]; then
-    [[ -L /var/lib/confexts/fleet.raw ]]
-    systemctl stop hydaelyn-fleet-update.timer
-    systemctl stop hydaelyn-fleet-update.service
-    trap 'rm -rf "$work"; systemctl start hydaelyn-fleet-update.timer' EXIT
+if [[ $mode == --verify-bundle ]]; then
+    mv -T "$work" "$3"
+    exit 0
 fi
 /usr/lib/yeet/activate-confext "$component" "$mode" "$work/$payload"
-trap 'rm -rf "$work"' EXIT
