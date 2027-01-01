@@ -96,6 +96,14 @@ Check the signing fingerprint. Both images need `ID=hydaelyn`,
 `CONFEXT_LEVEL=1` and system scope. The default bootstrap stages updates
 only. Build an activation-enabled bootstrap before enrolling a new VM.
 
+## Enroll offline with your own key
+
+Set `FLEET_ACTIVATE=yes` and run `yeet` with `FLEET_DESTINATION` unset.
+Keep the intended HTTPS base URL for later updates. Follow the
+[offline enrollment steps](enrollment.md#experimental-offline-channel-enrollment)
+to create a signed bundle and an independent seed disk. You can use your
+own signing key without rebuilding the OS.
+
 ## Publish and enroll
 
 Configure a Tigris bucket with an HTTPS endpoint that serves the same prefix.

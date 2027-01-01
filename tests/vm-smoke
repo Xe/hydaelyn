@@ -104,7 +104,11 @@ boot() {
                 provision=("${offline_seed[@]}")
             fi
             ;;
-        channel|channel-offline)
+        channel-offline)
+            provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/channel.img"
+                       -drive "if=virtio,format=raw,readonly=on,file=$common/channel-offline.img")
+            ;;
+        channel|channel-builtin)
             provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/$mode.img")
             ;;
         legacy) provision=(-drive "if=virtio,format=raw,readonly=on,file=$common/legacy-seed.img") ;;
@@ -638,4 +642,7 @@ if "$check_enrollment"; then
     ssh_node 7 "$admin" 'systemctl is-active --quiet hydaelyn-required.service &&
         test -L /var/lib/confexts/fleet-example.raw'
     stop_guest 7 "$admin"
+    boot 8 channel-builtin
+    wait_for_ssh 8 "$admin"
+    stop_guest 8 "$admin"
 fi

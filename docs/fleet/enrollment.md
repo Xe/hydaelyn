@@ -201,22 +201,54 @@ Test the new key in a second session before you close the first session.
 
 ## Experimental offline channel enrollment
 
-Build an activation-enabled [custom fleet](custom-fleet.md). Sign the payload
-and bootstrap together with a key in the target OS fleet keyring. Run this
-from Hydaelyn with the absolute path to the example's output directory.
+Use a stock image with offline channel support. Build an activation-enabled
+[custom fleet](custom-fleet.md) with your own signing key. Yeet puts the
+public key in the bootstrap. Keep the private key on the signing machine.
+
+Use two read-only disks for first boot. The `HYDAELYN` disk holds the signed
+images. A separate trusted `CIDATA` disk pins the bootstrap. If your cloud
+provider supplies trusted user data, you can supply the same YAML there
+and omit the CIDATA disk. Control who can attach or replace seed disks.
+
+Run these commands from Hydaelyn. Install dosfstools and mtools first.
+Set the source directory and version to match your local build.
 
 ```sh
 root=/path/to/example-fleet/dist/sysupdate
+version=v2026.12.31.1842
+bootstrap="$root/bootstrap/fleet-example/amd64/fleet-example-updates.raw"
 scripts/build-fleet-channel \
-  "$root/fleet-example/amd64/fleet-example_v2026.12.31.1842_amd64.raw" \
-  "$root/bootstrap/fleet-example/amd64/fleet-example-updates.raw" \
-  "$FLEET_SIGNING_FINGERPRINT" bundle
+  "$root/fleet-example/amd64/fleet-example_${version}_amd64.raw" \
+  "$bootstrap" "$FLEET_SIGNING_FINGERPRINT" bundle
+mkfs.vfat -n HYDAELYN -C channel.img 16384
+mcopy -i channel.img bundle/* ::
+
+digest=$(sha256sum < "$bootstrap")
+cat > user-data <<EOF
+version: 1
+confexts:
+  - url: https://updates.example.org/stable/bootstrap/fleet-example/amd64/fleet-example-updates.raw
+    sha256: "${digest%% *}"
+EOF
+printf 'instance-id: example-01\n' > meta-data
+mkfs.vfat -n CIDATA -C seed.img 1024
+mcopy -i seed.img user-data meta-data ::
 ```
 
-Copy the four files from `bundle` to the root of a FAT volume labeled
-`HYDAELYN`. Attach it before first boot. Do not supply a legacy fleet URL.
-The host verifies the two-file manifest before it stages the images.
-Detach the volume after checking SSH from another session.
+Use your bootstrap URL. Its filename must match the bootstrap on the
+enrollment disk. Calculate the digest from your trusted local build.
+Do not copy a digest supplied by the enrollment disk. Omit `fleet_url`.
+
+With both disks attached, Hydaelyn checks the local bootstrap against
+the pin without downloading it. The bootstrap key must verify the signed
+manifest for both images. A failed check stops activation. The OS key
+cannot override a failed signature check. Detach both disks after a
+successful SSH login. Future updates use the channel in the bootstrap.
+
+### Built-in fleet keys and migration
+
+Without an independent seed, sign the bundle with a key in the target
+OS fleet keyring. Explicit legacy migration also requires that key.
 
 For a disposable legacy node, first check console access, both OS slots,
 the old image, seed and timer state. Compare the extracted user records.

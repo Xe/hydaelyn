@@ -66,3 +66,39 @@ PY
     dist/sysupdate/bootstrap/fleet-example/amd64/fleet-example-updates.raw \
     "$FLEET_SIGNING_FINGERPRINT" bundle
 (cd bundle; gpg --verify CHANNEL.gpg CHANNEL; sha256sum --strict --check CHANNEL)
+
+# Run first-boot authentication without root. Substitute EROFS extraction
+# for the private mount, keeping digest checks and gpgv unchanged.
+mkdir mock
+sed -e '/^\[\[ \$EUID == 0 \]\]/d' \
+    -e "s|/run/|$work/|g" \
+    -e "s|/usr/lib/hydaelyn/fleet-pubring.gpg|$work/builtin.gpg|" \
+    -e 's|/usr/lib/yeet/activate-confext|mock-activate|' \
+    "$scripts/../mkosi.extra/usr/bin/hydaelyn-fleet-channel" > verify-channel
+printf '#!/bin/sh\nshift 3\nexec "$@"\n' > mock/unshare
+printf '#!/bin/sh\nexec fsck.erofs --extract="$6" "$5"\n' > mock/mount
+printf '#!/bin/sh\ntouch "$WORK/activated"\n' > mock/mock-activate
+chmod +x mock/*
+ln -s /usr/bin/true mock/systemctl
+export WORK=$work PATH=$work/mock:$PATH
+echo untrusted > bundle/trusted-pin
+bash verify-channel --stage bundle
+test ! -e hydaelyn-channel/trusted-pin
+if bash verify-channel --first-boot; then exit 1; fi
+pin=hydaelyn-channel/trusted-pin
+echo invalid > "$pin"
+if bash verify-channel --first-boot; then exit 1; fi
+sha256sum bundle/fleet-example-updates.raw | cut -d' ' -f1 > "$pin"
+bash verify-channel --first-boot
+test -f activated
+rm activated
+gpg --batch --passphrase '' --quick-generate-key other@example.invalid ed25519 sign 1d
+gpg --export other@example.invalid > builtin.gpg
+gpg --batch --yes --local-user other@example.invalid --detach-sign \
+    --output hydaelyn-channel/CHANNEL.gpg hydaelyn-channel/CHANNEL
+# A pinned operator key must take precedence even over a valid OS signature.
+if bash verify-channel --first-boot; then exit 1; fi
+test ! -e activated
+rm "$pin"
+bash verify-channel --first-boot
+test -f activated
