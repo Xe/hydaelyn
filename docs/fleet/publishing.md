@@ -6,11 +6,74 @@ description: Build and publish a signed fleet image with Yeet.
 
 # Build a Hydaelyn fleet image with Yeet
 
-[Build your own fleet confext](custom-fleet.md) covers the experimental Yeet workflow.
+For a new fleet, start with [Build your own fleet confext](custom-fleet.md).
+Keep `fleet.json`, the Yeet recipe and the workflow in a separate repository.
+For an existing `fleet_url` installation, see [legacy fleet publishing](#legacy-fleet-publishing)
+or [migrate the node](enrollment.md#migrate-a-legacy-fleet).
 
-A fleet image is a configuration extension that supplies user accounts and SSH public keys. Yeet runs Hydaelyn's fleet builder and checks its output. The builder produces a zstd EROFS image, a signed sysupdate manifest, and a FAT enrollment disk. [Yeet API](https://tangled.org/techaro.lol/yeet/blob/main/doc/api.md)
+## Publish with GitHub Actions
 
-## Publish the Xe fleet in one command
+[Xe/fleet](https://github.com/Xe/fleet) is a working example.
+To change the Xe homelab fleet, edit `fleet.json` there and push to `main`.
+The [workflow](https://github.com/Xe/fleet/blob/main/.github/workflows/publish.yml)
+publishes both architectures to `s3://xedn/hydaelyn/fleet/homelab`.
+The public URL is `https://files.xeiaso.net/hydaelyn/fleet/homelab`.
+The [README](https://github.com/Xe/fleet#readme) lists each bootstrap URL and SHA256.
+This fleet grants Xe administrator access and enables automatic reboots.
+
+### Adapt the example to your own repository
+
+1. [Create a dedicated signing key](custom-fleet.md#create-a-fleet-signing-key).
+   Use the noninteractive key for CI. Keep the encrypted backup outside Git.
+2. Review the [Xe recipe](https://github.com/Xe/fleet/blob/main/yeetfile.js).
+   Replace its component, fingerprint, HTTPS base URL and S3 destination.
+   Use your own `fleet.json` and SSH keys. The images are public.
+3. Copy the [Yeet installer](https://github.com/Xe/fleet/blob/main/install-yeet),
+   [bootstrap check](https://github.com/Xe/fleet/blob/main/check-bootstrap)
+   and workflow into your repository. Keep both scripts executable.
+   Change the base URL and component in the check and workflow.
+   Set the workflow endpoint and region for your storage provider.
+4. Run `yeet -source-date-epoch 1798768106` locally with `PUBLISH` unset.
+   Use the same timestamp in CI. Check each local digest with
+   `sha256sum dist/sysupdate/bootstrap/*/*/*.raw`.
+5. Add your bootstrap URLs and digests to your README in the Xe example format.
+   Run `./check-bootstrap`. Keep the URL and SHA256 on consecutive lines.
+6. Protect the publishing branch and review changes to the recipe and workflow.
+   Only trusted code can safely use the signing key.
+   Limit object storage credentials to your fleet prefix.
+
+The Xe recipe collects both builds, runs `./check-bootstrap`, then publishes
+only with `PUBLISH=yes`. The Hydaelyn starter recipe uses `FLEET_DESTINATION`
+instead. Use the Xe recipe and workflow together for this example.
+
+### Configure Actions secrets
+
+Use the GitHub CLI from your fleet repository. Replace `OWNER/REPO`.
+Use the isolated `GNUPGHOME` and full fingerprint from the key setup.
+Never export a personal key or a base OS release key to CI.
+
+```sh
+set -o pipefail
+repo=OWNER/REPO
+gpg --batch --armor --export-secret-keys "${FLEET_SIGNING_FINGERPRINT:?}" |
+  gh secret set FLEET_SIGNING_KEY --repo "$repo"
+gh secret set AWS_ACCESS_KEY_ID --repo "$repo"
+gh secret set AWS_SECRET_ACCESS_KEY --repo "$repo"
+```
+
+Push to `main`. Check the Actions run. Compare each public bootstrap
+with the [local image](custom-fleet.md#publish-and-enroll) before enrollment.
+The workflow serializes publication and also supports manual runs on `main`.
+If a bootstrap digest changes, investigate the key, URL, recipe and timestamp
+before accepting a new pin. An existing node still trusts its installed bootstrap.
+
+## Legacy fleet publishing
+
+Use this section only for nodes that still use `fleet_url`.
+The legacy builder produces a zstd EROFS image, a signed sysupdate manifest
+and a FAT enrollment disk. The OS fleet keyring authenticates this channel.
+
+### Publish to the legacy Xe channel
 
 Edit `dist/fleets/xe/users.json`. From a terminal with AWS credentials for
 the `xe-hydaelyn` bucket, run:
@@ -20,7 +83,7 @@ scripts/publish-xe-fleet
 ```
 
 The command uses the local `tigris` AWS profile by default. To select another
-profile, set `AWS_PROFILE`. The live Xe channel is
+profile, set `AWS_PROFILE`. The legacy Xe channel is
 `https://hydaelyn.xeiaso.net/fleet/xe`.
 
 The command prompts for the passphrase for the fleet key in `$HOME/tmp/hydaelyn`.
@@ -33,10 +96,10 @@ To retry an interrupted publication, run `scripts/publish-xe-fleet VERSION`.
 This reuses the signed files for that version. After editing the policy,
 choose a fresh version.
 
-## Prepare the build
+### Prepare the build
 
 1. Open a shell in the Hydaelyn checkout.
-2. Install Yeet if it is absent. Use Go 1.26.1 or later to install the version below.
+2. If Yeet is absent, install it. Use Go 1.26.1 or later to install the version below.
 3. Install Python 3, Bash, GNU coreutils, GnuPG, OpenSSH tools, erofs-utils, dosfstools, and mtools.
 4. Use the OpenPGP ECDSA P-384 signing key whose public key your Hydaelyn image trusts for fleets.
 
@@ -47,7 +110,7 @@ export PATH="$(go env GOPATH)/bin:$PATH"
 
 If you need a new fleet key, follow the [production key setup](../build-and-release.md#generate-production-keys). Your VMs need a base image that includes its public key.
 
-## Set the fleet accounts
+### Set the fleet accounts
 
 Save this example as `fleet-users.json`. Replace the placeholder with a complete line from the operator's SSH public key file.
 
@@ -64,7 +127,7 @@ Save this example as `fleet-users.json`. Replace the placeholder with a complete
 
 Give each user a unique UID between 20000 and 59998. Keep existing UIDs stable across releases. Include at least one admin.
 
-## Run Yeet
+### Run Yeet
 
 Save this recipe as `yeetfile.fleet.js` in the checkout.
 
@@ -107,7 +170,7 @@ The output directory contains four files.
 | `SHA256SUMS.gpg` | Detached signature for the manifest |
 | `enroll.img` | FAT disk for offline enrollment |
 
-## Publish the fleet
+### Publish the fleet
 
 For NoCloud enrollment, publish the first three files to an HTTPS directory that the VM can read. Use a directory that ends in the fleet name. The example uses a public Tigris bucket and the AWS CLI. [Tigris S3 setup](https://www.tigrisdata.com/features/)
 
@@ -141,7 +204,7 @@ Use `https://hydaelyn.xeiaso.net/img/devel/fleets/example` as `fleet_url` in the
 
 For offline enrollment, attach `enroll.img` as described in the [local disk instructions](enrollment.md#enroll-with-a-local-disk).
 
-## Update an existing fleet
+### Update an existing fleet
 
 Keep the fleet name and directory URL. Edit the accounts and choose a later
 UTC minute, such as `v2026.12.06.1624`. Set `HYDAELYN_VERSION` to that

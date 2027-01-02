@@ -6,17 +6,28 @@ description: Run host checks and VM smoke tests.
 
 # Local tests
 
-[Build your own fleet confext](fleet/custom-fleet.md) covers the experimental Yeet workflow.
+## Host checks
 
-Run `YEET=/absolute/path/to/yeet tests/fleet-yeet` with the experimental
-Yeet APIs. This builds both architectures with temporary keys, checks
-signatures and compares the extracted policy with the Python builder.
+Run `cargo test --locked --workspace` for the Rust tests.
+Run `tests/host` for host checks without a VM.
+The host checks include failed activation, interrupted updates and the legacy rollback limit.
+
+Use [Yeet v0.16.0](https://github.com/TecharoHQ/yeet/releases/tag/v0.16.0) for the [fleet example](fleet/custom-fleet.md).
+Run `YEET=/absolute/path/to/yeet tests/fleet-yeet`.
+The test builds both architectures with temporary keys and checks signatures.
+It compares the extracted policy with the Python builder and checks offline bundle authentication.
 It does not publish artifacts.
 
-Run `tests/host` for checks that do not start a VM.
-Install Yeet v0.16.0 on PATH before building smoke fixtures. The enrollment
-scenario tests pinned bootstrap enrollment, a cached reboot without the
-channel server and initial enrollment from a signed offline bundle.
+## VM checks
+
+Install Yeet v0.16.0 on `PATH` before you build smoke fixtures.
+The enrollment scenario covers these cases.
+
+- First boot with a pinned bootstrap and a cached reboot without the channel server.
+- Offline enrollment with an independent pinned key or the built-in key.
+- Migration from a legacy fleet with a manually installed bootstrap and a cached payload.
+- Rejection of an incorrect pin or signer, a fresh SSH login after migration, timer changes and rollback.
+
 Run `tests/release-smoke` for the base release tests.
 The local release tests run one 768 MiB VM at a time.
 In GitHub Actions, one job builds fixtures for the enrollment, rollback, and

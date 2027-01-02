@@ -6,8 +6,13 @@ description: Import a QCOW2 disk and configure a NoCloud drive for the Xe fleet.
 
 # Create a Proxmox VM for the Xe fleet
 
-Import a Hydaelyn QCOW2 as the boot disk. Add a NoCloud drive with the Xe fleet
-feed URL. The VM fetches the signed fleet configuration on first boot.
+Use an x86-64 Hydaelyn QCOW2 with Yeet confext activation support.
+On first boot, Hydaelyn reads the bootstrap URL and SHA256 from a NoCloud drive.
+The bootstrap supplies the public key for signed fleet updates.
+
+**The Xe fleet grants Xe passwordless root access and enables automatic reboots.**
+For an independent fleet, [publish your own bootstrap](../fleet/custom-fleet.md) with `FLEET_ACTIVATE=yes`.
+Use your own administrator account and SSH public key.
 
 ## Create the VM
 
@@ -49,8 +54,11 @@ qm resize "$vmid" virtio0 +20G
 
 ## Attach the NoCloud seed
 
-Save the fleet URL in a native Hydaelyn user-data snippet. Keep a unique and
-stable `instance-id` for this VM. Leave the NoCloud drive attached across boots.
+Check the AMD64 URL and SHA256 against the [Xe/fleet README](https://github.com/Xe/fleet#amd64).
+For your own fleet, replace both values with the URL and SHA256 from your trusted build.
+Omit `fleet_url`. Keep a unique and stable `instance-id` for this VM.
+Leave the NoCloud drive attached across boots.
+Allow outbound HTTPS to the bootstrap and the signed update channel.
 
 ```bash
 mkdir -p /var/lib/vz/snippets
@@ -58,7 +66,9 @@ mkdir -p /var/lib/vz/snippets
 cat > "/var/lib/vz/snippets/hydaelyn-xe-$vmid-user.yaml" <<'EOF'
 version: 1
 hostname: xe-lab-01
-fleet_url: https://hydaelyn.xeiaso.net/fleet/xe
+confexts:
+  - url: https://files.xeiaso.net/hydaelyn/fleet/homelab/bootstrap/fleet-xe/amd64/fleet-xe-updates.raw
+    sha256: "4e3ec0c8bf9b66b3fb78533613c8fa5fe3e4ac4e91a6765ae1b8355c6fb4c794"
 EOF
 
 printf 'instance-id: hydaelyn-%s\n' "$uuid" \
@@ -73,17 +83,27 @@ qm start "$vmid"
 To use the Proxmox VM name, remove `hostname` from the native snippet.
 Pass the snippet as `cicustom vendor=...` and let Proxmox generate `user-data`.
 Existing snippets with `#cloud-config` on the first line also work.
-[NoCloud input formats](../fleet/enrollment.md#enroll-with-a-nocloud-drive)
+[NoCloud input formats and legacy enrollment](../fleet/enrollment.md#enroll-with-a-nocloud-drive)
 
 ## Connect over SSH
 
-Find the VM's IP address in your DHCP lease table. Run `ssh xe@VM_IP` with
-a private key that matches a public key in the Xe fleet. Run `uname -n`
-to check the guest hostname.
+Find the IP address of the VM in your DHCP lease table.
+Use a private key that matches a public key in the fleet.
+For your own fleet, replace `xe` and `fleet-xe` with your administrator and component names.
+
+```sh
+ssh xe@VM_IP
+uname -n
+run0 systemd-confext status
+systemctl list-timers yeet-sysupdate@fleet-xe.timer
+```
+
+Check that `systemd-confext status` lists `fleet-xe` and `fleet-xe-updates`.
 
 If the VM does not accept SSH, open its serial console with
-`qm terminal "$vmid"`. Check the provisioning log with
-`run0 journalctl -b -u hydaelyn-provision.service`.
+`qm terminal "$vmid"`. Look for `Hydaelyn required configuration is ready.`
+From a guest shell, inspect the journal with
+`run0 journalctl -b -u hydaelyn-provision.service -u hydaelyn-required.service -u yeet-sysupdate@fleet-xe.service`.
 [Proxmox NoCloud drive documentation](https://github.com/proxmox/pve-docs/blob/master/qm-cloud-init.adoc)
 
 ## Diagnose a missing IPv4 lease
@@ -103,4 +123,4 @@ timeout 45 tcpdump -eni tap120i0 -vv 'udp port 67 or udp port 68'
 - If you see no Discover, look for the NIC and networkd messages on the VM console.
 
 An IPv6 address in the cloud-init network table can appear before the guest
-has a usable route to the fleet feed. [Proxmox bridge and VLAN setup](https://github.com/proxmox/pve-docs/blob/master/pve-network.adoc)
+has a usable route to the update channel. [Proxmox bridge and VLAN setup](https://github.com/proxmox/pve-docs/blob/master/pve-network.adoc)

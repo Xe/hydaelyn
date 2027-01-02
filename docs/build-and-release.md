@@ -17,8 +17,8 @@ Create each Rust package under `crates/`. The root Cargo workspace shares one
 `Cargo.lock` and one `target/` directory across packages.
 
 Run `cargo test --locked --workspace` from the repository root. For a local
-static release build, install the `x86_64-unknown-linux-musl` Rust target. Run
-the following command.
+static release build, install the `x86_64-unknown-linux-musl` Rust target
+and a musl C compiler for the TLS library. Run the following command.
 
 ```sh
 cargo build --locked --release --workspace --target x86_64-unknown-linux-musl
@@ -26,10 +26,15 @@ cargo build --locked --release --workspace --target x86_64-unknown-linux-musl
 
 `scripts/build` stages the Cargo workspace for mkosi. The build hook installs
 `hydaelyn-provision` from `target/x86_64-unknown-linux-musl/release/` into
-`/usr/libexec/` in the image. To ship another binary, add its install command
+`/usr/libexec/` in the image. It installs `hydaelyn-fleet` in `/usr/bin/`.
+To ship another binary, add its install command
 to `mkosi.build.chroot`.
 
 ## Generate production keys
+
+These keys sign OS releases and legacy fleet bundles.
+For a new Yeet channel, [create a separate fleet signing key](fleet/custom-fleet.md#create-a-fleet-signing-key).
+You can enroll nodes with a pinned bootstrap without rebuilding the OS.
 
 Run the key generator from a terminal. Choose a new directory outside the
 checkout. At the prompt, enter a passphrase for the fleet key.

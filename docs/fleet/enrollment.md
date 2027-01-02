@@ -6,7 +6,49 @@ description: Enroll a VM with instance metadata or a local enrollment disk.
 
 # Enroll a VM
 
-[Build your own fleet confext](custom-fleet.md) covers the experimental Yeet workflow.
+For a new VM, use a pinned Yeet bootstrap or a [signed offline bundle](#offline-channel-enrollment).
+If the VM already uses `fleet.raw`, [migrate the legacy fleet](#migrate-a-legacy-fleet).
+
+## Enroll with a pinned bootstrap
+
+[Build and publish your fleet](custom-fleet.md) with `FLEET_ACTIVATE=yes`.
+Get the bootstrap URL for your architecture and the SHA256 digest from your trusted build.
+The bootstrap supplies the update URL, public key and systemd units.
+Anyone who controls the bootstrap can grant administrator access.
+
+Replace the example URL and digest in this user data.
+Omit `fleet_url` from both user data and vendor data.
+
+```yaml
+version: 1
+hostname: hydaelyn-example-01
+confexts:
+  - url: https://updates.example.org/stable/bootstrap/fleet-example/amd64/fleet-example-updates.raw
+    sha256: "<replace with the local digest>"
+```
+
+Supply the YAML through [NoCloud](#enroll-with-a-nocloud-drive),
+[EC2](../deploy/aws.md) or [Vultr](../deploy/vultr.md).
+The node checks the digest before it merges the bootstrap.
+Then it uses the bootstrap key to check the signed channel manifest.
+The first boot needs access to the channel server.
+Later boots can use the last committed fleet without a download.
+
+Wait for `Hydaelyn required configuration is ready.` on the serial console.
+Open a new SSH session with your administrator key.
+Replace `fleet-example` with your component.
+
+```sh
+run0 id -u
+systemd-confext status
+systemctl is-active yeet-sysupdate@fleet-example.timer
+```
+
+Expect UID `0`, both `fleet-example` and `fleet-example-updates`, and an active timer.
+On a fresh online enrollment, `hydaelyn-fleet status` can report `No legacy or migrated fleet`.
+Use the [active confext and timer](yeet.md#check-a-fleet-confext) to check this enrollment.
+
+## Accounts and policy
 
 Create a fleet input file with one record for each user.
 Replace the example key with a full OpenSSH public key.
@@ -50,9 +92,9 @@ Review the keys before you sign the fleet image.
 
 ### Set reboot and extension policy
 
-To set fleet policy, pass a JSON object to `scripts/build-fleet`. Put your
-existing array of user records in `users`. Replace the example key with a
-full OpenSSH public key.
+Save the policy in `fleet.json` for Yeet or `users.json` for the legacy builder.
+Put the array of user records in `users`.
+Replace the example key with a full OpenSSH public key.
 
 ```json
 {
@@ -81,6 +123,11 @@ K3s also requires a role configuration. Removing a name from the list leaves
 the installed extension in place. See [Tailscale updates](../extensions/tailscale.md) and
 [K3s configuration and updates](../extensions/k3s.md).
 
+## Legacy enrollment
+
+Use this section for nodes that take a signed `fleet_*.raw` image from `fleet_url` or `enroll.img`.
+For a Yeet bootstrap, skip to [NoCloud](#enroll-with-a-nocloud-drive) or [offline enrollment](#offline-channel-enrollment).
+
 ### Build and sign the fleet bundle
 
 Build the signed fleet bundle and enrollment disk.
@@ -92,9 +139,24 @@ scripts/build-fleet example users.json "$FLEET_FINGERPRINT" enrollment
 Use the fleet signing key whose public key is in the base image.
 If you use a separate fleet keyring, follow the [fleet signing example](../build-and-release.md#generate-production-keys).
 
-To run this build from a Yeetfile, see [Build a fleet image with Yeet](publishing.md).
+To run this build from a Yeetfile, see [legacy fleet publishing](publishing.md#legacy-fleet-publishing).
 
-### Enroll with a NoCloud drive
+## Enroll with a NoCloud drive
+
+Give each VM a NoCloud seed with a unique `instance-id` in `meta-data`.
+Use a VFAT or ISO9660 volume labeled `CIDATA`.
+Save the [pinned bootstrap YAML](#enroll-with-a-pinned-bootstrap) in `user-data`.
+Leave the drive attached to apply the hostname at each boot.
+
+The native format requires `version: 1` and at least one of `hostname`,
+`fleet_url`, `confexts`, or `sysexts`. Hydaelyn uses `vendor-data` as a fallback for each field.
+If both files omit the hostname, Hydaelyn uses `local-hostname` from `meta-data`.
+An explicit `systemd.hostname=` kernel parameter takes priority.
+
+If you attach a NoCloud drive, Hydaelyn reads the drive before cloud metadata.
+For provisioning errors, run `run0 journalctl -b -u hydaelyn-provision.service` from the VM console.
+
+### Legacy NoCloud user data
 
 Publish the versioned `fleet_*.raw`, `SHA256SUMS`, and `SHA256SUMS.gpg` from
 `enrollment` in the same HTTPS directory on Tigris or another sysupdate server.
@@ -107,19 +169,13 @@ Hydaelyn reads the fleet name and version from the signed manifest.
 It sends URL query parameters only when it downloads the image.
 Each update checks the same URL. To roll out a new version, replace the file and both manifest files.
 
-Give each VM a NoCloud seed with a unique `instance-id` in `meta-data`.
-Use a VFAT or ISO9660 volume labeled `CIDATA`. Save this YAML in `user-data`.
+For legacy enrollment, use this `user-data` file instead of the bootstrap YAML.
 
 ```yaml
 version: 1
 hostname: hydaelyn-example-01
 fleet_url: https://hydaelyn.xeiaso.net/img/devel/fleets/example
 ```
-
-The native format requires `version: 1` and at least one of `hostname`,
-`fleet_url`, `confexts`, or `sysexts`. Hydaelyn uses `vendor-data` as a fallback for each field.
-If both files omit the hostname, Hydaelyn uses `local-hostname` from `meta-data`.
-An explicit `systemd.hostname=` kernel parameter takes priority.
 
 Hydaelyn also accepts the existing snippet below. The first line must be
 exactly `#cloud-config`.
@@ -135,23 +191,15 @@ write_files:
       https://hydaelyn.xeiaso.net/img/devel/fleets/example
 ```
 
-Leave the NoCloud drive attached to apply the hostname at each boot.
 Systemd-networkd configures networking.
-On first boot, sysupdate verifies the manifest with the fleet key from the
+On first boot, sysupdate checks the manifest with the fleet key from the
 base image. Hydaelyn activates the confext and makes its accounts and SSH
 keys available. The URL and active confext persist across reboots.
-
-On EC2 and Vultr, supply the same YAML as instance user data.
-If you attach a NoCloud drive, Hydaelyn reads the drive first.
-[EC2 instructions](../deploy/aws.md) · [Vultr instructions](../deploy/vultr.md)
-
-For provisioning errors, run
-`run0 journalctl -b -u hydaelyn-provision.service` from the VM console.
 
 Publish a higher CalVer to update the fleet. Hydaelyn checks daily. To check
 immediately, run `systemctl start hydaelyn-fleet-update.service`.
 
-### Merge extensions on first boot
+## Merge extensions on first boot
 
 Put these lists in trusted instance user data. They work with both
 `#cloud-config` and native version 1 YAML. You can omit either list.
@@ -191,9 +239,12 @@ ignore list changes. A failed download or merge allows another attempt.
 
 A Yeet bootstrap with a timer link schedules hourly downloads. Check the
 example timer with `systemctl is-active yeet-sysupdate@ingressd.timer`.
-The timer stages updates without activating them.
+Without an activation drop-in, the service only stages updates.
 
 ### Enroll with a local disk
+
+These steps use the legacy `enroll.img` format.
+For Yeet, use [offline channel enrollment](#offline-channel-enrollment).
 
 Clone the installation QCOW2. Give each VM a unique firmware UUID and its own
 writable OVMF variables disk. Attach `enrollment/enroll.img` as a read-only
@@ -205,7 +256,9 @@ For a fleet update, copy the new `fleet_*.raw`, `SHA256SUMS`, and
 `run0 hydaelyn-enroll DIRECTORY` from an existing admin session.
 Test the new key in a second session before you close the first session.
 
-## Experimental offline channel enrollment
+<a id="experimental-offline-channel-enrollment"></a>
+
+## Offline channel enrollment
 
 Use a stock image with offline channel support. Build an activation-enabled
 [custom fleet](custom-fleet.md) with your own signing key. Yeet puts the
@@ -246,15 +299,17 @@ enrollment disk. Calculate the digest from your trusted local build.
 Do not copy a digest supplied by the enrollment disk. Omit `fleet_url`.
 
 With both disks attached, Hydaelyn checks the local bootstrap against
-the pin without downloading it. The bootstrap key must verify the signed
+the pin without downloading it. Hydaelyn uses the bootstrap key to check the signed
 manifest for both images. A failed check stops activation. The OS key
 cannot override a failed signature check. Detach both disks after a
 successful SSH login. Future updates use the channel in the bootstrap.
 
-### Migrate a legacy fleet
+## Migrate a legacy fleet
 
-Upgrade the OS first. Check that `hydaelyn-fleet --help` works.
-Keep a console open until you confirm a new SSH login.
+Get access to the VM console.
+[Upgrade the OS](../update-and-recover.md) first.
+After the reboot, check that `hydaelyn-fleet --help` works.
+Keep that SSH session open during migration.
 Use the same fleet name and a newer calendar version.
 For example, `fleet_lab_v2026.01.01.0000.raw` can migrate to `fleet-lab`.
 
@@ -280,6 +335,17 @@ run0 hydaelyn-fleet migrate --url "$url" --sha256 "$pin"
 run0 hydaelyn-fleet status
 ```
 
+Check for `Managed fleet` and the expected version under `Committed`.
+[Check SSH access and the timers](../update-and-recover.md#check-a-fleet-migration) before you close your first session.
+
+Update the provisioning files for replacement nodes, too.
+Replace `fleet_url` with the [pinned bootstrap](#enroll-with-a-pinned-bootstrap) in `confexts`.
+Keep any unrelated extensions. Check vendor data for a fallback `fleet_url`.
+Review your infrastructure plan for VM replacements before applying it.
+Leave the existing node's `/var/lib/hydaelyn/fleet-seed-url` in place for legacy rollback.
+
+### Local bootstrap or offline bundle
+
 If you already installed the bootstrap, use its path instead.
 An installed bootstrap must match the pinned image.
 At boot, Hydaelyn keeps the matching legacy fleet active until you migrate it.
@@ -290,7 +356,7 @@ It checks cached payloads against that manifest before reuse.
 run0 hydaelyn-fleet migrate --file /var/lib/confexts/fleet-lab-updates.raw --sha256 "$pin"
 ```
 
-For offline migration, supply the bundle directory from the previous section.
+For offline migration, supply the [signed bundle directory](#offline-channel-enrollment).
 
 ```sh
 run0 hydaelyn-fleet migrate --bundle /mnt/bundle --sha256 "$pin"
@@ -306,7 +372,7 @@ If activation fails during cutover, Hydaelyn restores the legacy fleet.
 Recovery removes the adopted bootstrap from discovery.
 Keep a separate copy or use the trusted URL for another attempt.
 
-After migration, check SSH access from a new session.
+Before rollback, check the [recovery steps](../update-and-recover.md#recover-the-legacy-fleet).
 To restore the saved fleet and restart its updater, run the following command.
 
 ```sh
